@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
@@ -38,6 +39,7 @@ from genealogy_htr.application.import_documents import ImportScenario
 from genealogy_htr.application.import_result import ImportResult
 from genealogy_htr.application.project_repository import ProjectRepository
 from genealogy_htr.application.project_session import ProjectSession
+from genealogy_htr.application.recognize_pages import RecognitionService
 from genealogy_htr.application.save_project import (
     DEFAULT_AUTOSAVE_DEBOUNCE_MS,
     DEFAULT_AUTOSAVE_MAX_DELAY_MS,
@@ -48,6 +50,11 @@ from genealogy_htr.application.save_project import (
 from genealogy_htr.application.supported_formats import SUPPORTED_EXTENSIONS
 from genealogy_htr.domain import Document, DocumentProject, Page, PageStatus
 from genealogy_htr.infrastructure.app_paths import AppDataPaths
+from genealogy_htr.infrastructure.app_settings import (
+    InMemorySettingsStore,
+    JsonSettingsStore,
+    SettingsStore,
+)
 from genealogy_htr.infrastructure.import_service import create_import_scenario
 from genealogy_htr.infrastructure.project_repository import JsonProjectRepository
 from genealogy_htr.infrastructure.text_writer import AtomicTextWriter
@@ -55,6 +62,14 @@ from genealogy_htr.infrastructure.working_directory import SessionWorkingDirecto
 from genealogy_htr.ui.page_viewer import PageViewer
 from genealogy_htr.ui.thumbnails import THUMBNAIL_SIZE, make_thumbnail_icon
 from genealogy_htr.ui.transcription_editor import TranscriptionEditor
+
+logger = logging.getLogger(__name__)
+
+NORMALIZATION_WARNING_TITLE = "Ограничение распознавания"
+NORMALIZATION_WARNING_TEXT = (
+    "Модель может нормализовать некоторые дореформенные символы, например "
+    "«ѣ» → «е» и «і» → «и», и не гарантирует сохранение дореформенной орфографии."
+)
 
 
 class MainWindow(QMainWindow):
@@ -80,6 +95,9 @@ class MainWindow(QMainWindow):
         data_directory: Path | None = None,
         autosave_debounce_ms: int = DEFAULT_AUTOSAVE_DEBOUNCE_MS,
         autosave_max_delay_ms: int = DEFAULT_AUTOSAVE_MAX_DELAY_MS,
+        recognition_service: RecognitionService | None = None,
+        confirm_normalization_warning: Callable[[], bool] | None = None,
+        settings_store: SettingsStore | None = None,
     ) -> None:
         super().__init__()
         self.setWindowTitle("Genealogy HTR")
@@ -126,6 +144,16 @@ class MainWindow(QMainWindow):
         self._text_writer: TextFileWriter = (
             text_writer if text_writer is not None else AtomicTextWriter()
         )
+        self._recognition_service = recognition_service
+        self._confirm_normalization_warning = (
+            confirm_normalization_warning or self._ask_normalization_warning
+        )
+        if settings_store is not None:
+            self._settings_store: SettingsStore = settings_store
+        elif data_paths is not None:
+            self._settings_store = JsonSettingsStore(data_paths.settings_path)
+        else:
+            self._settings_store = InMemorySettingsStore()
         self._session = ProjectSession()
         self._busy = False
         self._last_export_dir: Path | None = None
@@ -422,7 +450,95 @@ class MainWindow(QMainWindow):
     def _on_recognize_clicked(self) -> None:
         if self._busy or not self._session.has_pages():
             return
-        self._set_message("Распознавание будет доступно после подключения моделей")
+        if self._recognition_service is None:
+            self._set_message("Распознавание недоступно: модели не подключены")
+            return
+        pages = [
+            page
+            for page in self._session.pages
+            if page.status not in {PageStatus.DONE, PageStatus.USER_CORRECTED}
+        ]
+        if not pages:
+            self._set_message("Все страницы уже распознаны")
+            return
+        if not self._confirm_normalization_warning_once():
+            self._set_message("Распознавание отменено")
+            return
+        self._run_recognition(pages)
+
+    def _confirm_normalization_warning_once(self) -> bool:
+        settings = self._settings_store.load()
+        if settings.normalization_warning_shown:
+            return True
+        confirmed = self._confirm_normalization_warning()
+        settings.normalization_warning_shown = True
+        try:
+            self._settings_store.save(settings)
+        except OSError as exc:
+            logger.warning(
+                "Settings save failed: code=write_error error_type=%s",
+                type(exc).__name__,
+            )
+        return confirmed
+
+    def _run_recognition(self, pages: Sequence[Page]) -> None:
+        service = self._recognition_service
+        if service is None:
+            return
+        self._busy = True
+        self._update_action_states()
+        self._set_message("Идёт распознавание...")
+        run_result = None
+        try:
+            run_result = service.recognize_pages(
+                pages,
+                on_status_changed=self._on_recognition_status_changed,
+            )
+        except Exception as exc:  # noqa: BLE001 - сбой сервиса не должен ронять окно
+            logger.error(
+                "Recognition run failed: code=recognition_error error_type=%s",
+                type(exc).__name__,
+            )
+            self._error_reporter(
+                "Ошибка распознавания",
+                "Не удалось выполнить распознавание. Подробности записаны в журнал.",
+            )
+            self._set_message("Не удалось выполнить распознавание")
+        finally:
+            self._busy = False
+            self._update_action_states()
+            self._refresh_progress()
+            selected = self._session.selected_page
+            if selected is not None:
+                self.transcription_editor.set_text(selected.display_text)
+        if run_result is not None:
+            if run_result.failed:
+                self._set_message(
+                    "Распознавание завершено: готово "
+                    f"{run_result.succeeded}, ошибок {run_result.failed}"
+                )
+            elif run_result.cancelled or run_result.cancelled_count:
+                self._set_message(
+                    f"Распознавание отменено: готово {run_result.succeeded}"
+                )
+            else:
+                self._set_message(
+                    f"Распознавание завершено: готово {run_result.succeeded}"
+                )
+        self._schedule_autosave()
+
+    def _on_recognition_status_changed(self, page: Page) -> None:
+        self._refresh_page_item(page)
+        self._refresh_progress()
+        self.operation_label.setText(f"Страница {page.number}: {page.status}")
+
+    def _ask_normalization_warning(self) -> bool:
+        QMessageBox.information(
+            self,
+            NORMALIZATION_WARNING_TITLE,
+            NORMALIZATION_WARNING_TEXT,
+        )
+        return True
 
     def _on_cancel_clicked(self) -> None:
         if not self._busy:
