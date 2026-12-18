@@ -381,13 +381,14 @@ def test_recognition_log_has_error_context_but_no_recognized_text(tmp_path: Path
                 raise RuntimeError(secret)
 
         regions = [LineRegion(x=0, y=0, width=20, height=10)]
-        page = Page(number=1, image_path=Path("/tmp/secret-page.png"))
+        page_path = tmp_path / "secret-page.png"
+        page = Page(number=1, image_path=page_path)
         service = _service(FakePageSegmenter(regions), FailingRecognizer())
         service.recognize_pages([page])
 
         log_text = log_path.read_text(encoding="utf-8")
         assert secret not in log_text
-        assert "/tmp/secret-page.png" in log_text
+        assert str(page_path) in log_text
         assert "page=1" in log_text
         assert "code=recognition_error" in log_text
         assert "error_type=RuntimeError" in log_text

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import threading
 import time
 from collections.abc import Callable
@@ -397,7 +398,8 @@ def test_first_run_choose_directory_updates_settings_and_ready_state(
         assert dialog.download_button.isEnabled() is False
         assert dialog.close_button.text() == "Закрыть"
         assert settings_store.load().models_directory == str(custom_dir)
-        assert str(custom_dir) in settings_path.read_text(encoding="utf-8")
+        saved_settings = json.loads(settings_path.read_text(encoding="utf-8"))
+        assert saved_settings["models_directory"] == str(custom_dir)
         assert downloader.calls == []
     finally:
         dialog.close()
