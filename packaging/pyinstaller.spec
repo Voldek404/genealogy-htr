@@ -1,9 +1,11 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller onedir-спецификация Genealogy HTR для Windows 11 x64.
+"""PyInstaller onedir-спецификация Genealogy HTR для Windows 11 x64 и macOS.
 
 Сборка:
     pyinstaller --noconfirm --clean packaging/pyinstaller.spec
 
+На Windows получается onedir-каталог dist/GenealogyHTR с GenealogyHTR.exe.
+На macOS дополнительно собирается бандл dist/GenealogyHTR.app.
 Модели в бандл не включаются: models.toml описывает закреплённые источники,
 а веса загружаются при первом запуске в пользовательский каталог.
 ML-модули подключаются только если они установлены в среде сборки.
@@ -12,6 +14,7 @@ ML-модули подключаются только если они устан
 from __future__ import annotations
 
 import importlib.util
+import sys
 from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
@@ -147,3 +150,19 @@ coll = COLLECT(
     upx_exclude=[],
     name="GenealogyHTR",
 )
+
+if sys.platform == "darwin":
+    app = BUNDLE(
+        coll,
+        name="GenealogyHTR.app",
+        icon=None,
+        bundle_identifier="ru.genealogyhtr.app",
+        version="0.1.0",
+        info_plist={
+            "CFBundleDisplayName": "Genealogy HTR",
+            "CFBundleName": "Genealogy HTR",
+            "CFBundleShortVersionString": "0.1.0",
+            "CFBundleVersion": "0.1.0",
+            "NSHighResolutionCapable": True,
+        },
+    )

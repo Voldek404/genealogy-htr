@@ -90,6 +90,34 @@ def test_pyinstaller_spec_is_onedir_windowed_with_models_catalog_and_shim() -> N
     assert "blla.mlmodel" not in spec
 
 
+def test_macos_build_script_and_app_bundle_configuration() -> None:
+    spec = _read("packaging/pyinstaller.spec")
+    script = _read("packaging/build_macos.sh")
+
+    assert "import sys" in spec
+    assert 'sys.platform == "darwin"' in spec
+    assert "BUNDLE(" in spec
+    assert 'name="GenealogyHTR.app"' in spec
+    assert "CFBundleDisplayName" in spec
+    assert "NSHighResolutionCapable" in spec
+    assert "EXCLUDED_MODEL_SUFFIXES" in spec
+
+    assert script.startswith("#!/usr/bin/env bash")
+    for marker in (
+        "packaging/build_macos.sh",
+        "PyInstaller",
+        "packaging/pyinstaller.spec",
+        "dist/GenealogyHTR.app",
+        "pyinstaller==6.22.3",
+        "kraken==7.1.1",
+        ".[dev,ml]",
+        "--no-ml",
+        "--skip-install",
+        "--skip-tests",
+    ):
+        assert marker in script, marker
+
+
 def test_installer_uses_per_user_install_and_safe_uninstall_model_prompt() -> None:
     installer = _read("packaging/installer.iss")
 
@@ -159,6 +187,9 @@ def test_documentation_covers_build_usage_and_honest_status() -> None:
         "pip install --no-deps kraken==7.1.1",
         "packaging/pyinstaller.spec",
         "packaging/installer.iss",
+        "packaging/build_macos.sh",
+        "Сборка на macOS",
+        "dist/GenealogyHTR.app",
         "coremltools",
     ):
         assert marker in readme, marker

@@ -128,6 +128,42 @@ python -m pip install pyinstaller==6.22.3
 
 PyInstaller не включён в lock, потому что его зависимости платформенно-зависимы (`pefile`/`pywin32-ctypes` только для Windows), и ставится закреплённой версией отдельно.
 
+## Сборка на macOS
+
+На macOS приложение собирается в `dist/GenealogyHTR.app` (PyInstaller onedir + `.app`-бандл) тем же `packaging/pyinstaller.spec`.
+Нужны macOS 11+ (проверено на macOS 15 arm64), Python 3.11 и PyInstaller 6.22.3; сборка идёт под архитектуру установленного Python (arm64 на Apple Silicon).
+
+Полная сборка с ML-стеком (torch, transformers, Kraken без `coremltools`) одной командой:
+
+```bash
+packaging/build_macos.sh
+```
+
+Скрипт создаёт или использует `.venv`, устанавливает `.[dev,ml]`, `kraken==7.1.1` с `--no-deps` и PyInstaller 6.22.3, запускает `pytest`, `ruff`, `mypy` и `git diff --check`, затем собирает `dist/GenealogyHTR.app`.
+
+Полезные варианты:
+
+```bash
+packaging/build_macos.sh --no-ml          # быстрая сборка без ML-зависимостей
+packaging/build_macos.sh --skip-install   # использовать уже установленное окружение
+packaging/build_macos.sh --skip-tests     # пропустить проверки перед сборкой
+VENV=.venv-macos packaging/build_macos.sh # отдельное виртуальное окружение
+```
+
+Запуск собранного приложения:
+
+```bash
+open dist/GenealogyHTR.app
+```
+
+Headless-проверка запуска бандла:
+
+```bash
+GENEALOGY_HTR_DATA_DIR="$(mktemp -d)" QT_QPA_PLATFORM=offscreen dist/GenealogyHTR.app/Contents/MacOS/GenealogyHTR
+```
+
+Модели в `.app` не входят: при первом запуске приложение скачает их в `~/.local/share/GenealogyHTR/models` (или выбранный каталог). Локальная сборка подписывается ad-hoc; для переноса на другой Mac без предупреждений Gatekeeper нужно нотариальное подписание, которое в проект не входит. На macOS 15 arm64 проверены обе сборки: `--no-ml` и полная с ML-стеком (`dist/GenealogyHTR.app` около 1,0 ГБ, headless-запуск прошёл, `models.toml` внутри, веса моделей не включены).
+
 ## Сборка Windows-версии и установщик
 
 Сборка выполняется на чистой Windows 11 x64 VM из корня репозитория после установки зависимостей по lock (см. раздел выше) и Inno Setup 6.3+:
