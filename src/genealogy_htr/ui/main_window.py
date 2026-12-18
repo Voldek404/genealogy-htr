@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt, QUrl
+from PySide6.QtCore import QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QCloseEvent, QDesktopServices
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -26,10 +26,20 @@ from PySide6.QtWidgets import (
 from genealogy_htr.application.duplicate_detection import select_paths_for_import
 from genealogy_htr.application.import_documents import ImportScenario
 from genealogy_htr.application.import_result import ImportResult
+from genealogy_htr.application.project_repository import ProjectRepository
 from genealogy_htr.application.project_session import ProjectSession
+from genealogy_htr.application.save_project import (
+    DEFAULT_AUTOSAVE_DEBOUNCE_MS,
+    DEFAULT_AUTOSAVE_MAX_DELAY_MS,
+    AutosaveController,
+    load_project,
+    save_project,
+)
 from genealogy_htr.application.supported_formats import SUPPORTED_EXTENSIONS
 from genealogy_htr.domain import Document, DocumentProject, Page, PageStatus
+from genealogy_htr.infrastructure.app_paths import AppDataPaths
 from genealogy_htr.infrastructure.import_service import create_import_scenario
+from genealogy_htr.infrastructure.project_repository import JsonProjectRepository
 from genealogy_htr.infrastructure.working_directory import SessionWorkingDirectory
 from genealogy_htr.ui.page_viewer import PageViewer
 from genealogy_htr.ui.thumbnails import THUMBNAIL_SIZE, make_thumbnail_icon
@@ -49,17 +59,41 @@ class MainWindow(QMainWindow):
         error_reporter: Callable[[str, str], None] | None = None,
         device_provider: Callable[[], str] | None = None,
         open_result_folder: Callable[[Path], None] | None = None,
+        project_repository: ProjectRepository | None = None,
+        project_path: Path | None = None,
+        data_directory: Path | None = None,
+        autosave_debounce_ms: int = DEFAULT_AUTOSAVE_DEBOUNCE_MS,
+        autosave_max_delay_ms: int = DEFAULT_AUTOSAVE_MAX_DELAY_MS,
     ) -> None:
         super().__init__()
         self.setWindowTitle("Genealogy HTR")
         self.setMinimumSize(1000, 700)
 
+        data_paths = (
+            AppDataPaths.resolve(data_directory) if data_directory is not None else None
+        )
         self._workspace: SessionWorkingDirectory | None = None
-        if working_directory is None:
+        if working_directory is not None:
+            self._working_directory = Path(working_directory)
+        elif data_paths is not None:
+            data_paths.ensure_directories()
+            self._working_directory = data_paths.working_images_dir
+        elif project_path is not None:
+            self._working_directory = Path(project_path).parent / "working"
+            self._working_directory.mkdir(parents=True, exist_ok=True)
+        else:
             self._workspace = SessionWorkingDirectory.create()
             self._working_directory = self._workspace.path
+
+        if project_path is not None:
+            self._project_path: Path | None = Path(project_path)
+        elif data_paths is not None:
+            self._project_path = data_paths.current_project_path
         else:
-            self._working_directory = Path(working_directory)
+            self._project_path = None
+        self._project_repository: ProjectRepository = (
+            project_repository if project_repository is not None else JsonProjectRepository()
+        )
 
         self._scenario: ImportScenario = (
             scenario if scenario is not None else create_import_scenario(self._working_directory)
@@ -75,7 +109,17 @@ class MainWindow(QMainWindow):
         self._document_items: list[tuple[QTreeWidgetItem, Document]] = []
         self._page_entries: list[tuple[QTreeWidgetItem, Document, Page]] = []
 
+        self._autosave_timer = QTimer(self)
+        self._autosave_timer.setSingleShot(True)
+        self._autosave_timer.timeout.connect(self._on_autosave_timeout)
+        self._autosave = AutosaveController(
+            self._perform_autosave,
+            debounce_ms=autosave_debounce_ms,
+            max_delay_ms=autosave_max_delay_ms,
+        )
+
         self._build_ui()
+        self._restore_project_if_available()
         self._update_action_states()
         self._refresh_progress()
 
@@ -83,6 +127,11 @@ class MainWindow(QMainWindow):
     def working_directory(self) -> Path:
         """Рабочий каталог текущего сеанса."""
         return self._working_directory
+
+    @property
+    def project_path(self) -> Path | None:
+        """Путь к файлу проекта, если автосохранение включено."""
+        return self._project_path
 
     @property
     def project(self) -> DocumentProject:
@@ -233,6 +282,8 @@ class MainWindow(QMainWindow):
 
         self._refresh_progress()
         self._update_action_states()
+        if result.documents:
+            self._schedule_autosave()
 
         if result.errors:
             message = "\n".join(error.message for error in result.errors)
@@ -334,6 +385,7 @@ class MainWindow(QMainWindow):
         self._refresh_page_item(page)
         self._refresh_progress()
         self._update_action_states()
+        self._schedule_autosave()
 
     def _on_viewer_rotation_changed(self, rotation: int) -> None:
         page = self._session.selected_page
@@ -342,6 +394,7 @@ class MainWindow(QMainWindow):
         self._session.set_page_rotation(page, rotation)
         self._refresh_page_item(page)
         self._set_message(f"Страница повёрнута: {rotation}°")
+        self._schedule_autosave()
 
     def _on_recognize_clicked(self) -> None:
         if self._busy or not self._session.has_pages():
@@ -405,7 +458,60 @@ class MainWindow(QMainWindow):
     def _show_error_message(self, title: str, message: str) -> None:
         QMessageBox.warning(self, title, message)
 
+    def _restore_project_if_available(self) -> None:
+        if self._project_path is None:
+            return
+        result = load_project(self._project_repository, self._project_path)
+        if result.missing:
+            return
+        if result.project is None:
+            message = result.error_message or "Не удалось открыть проект."
+            self._set_message(message)
+            self._error_reporter("Ошибка проекта", message)
+            return
+        self._session = ProjectSession(result.project)
+        self._document_items.clear()
+        self._page_entries.clear()
+        for document in result.project.documents:
+            self._append_document_item(document)
+        pages = self._session.pages
+        if pages:
+            first_page = pages[0]
+            self._session.select_page(first_page)
+            item = self._find_page_item(first_page)
+            if item is not None:
+                self.document_tree.setCurrentItem(item)
+            else:
+                self._show_page(first_page)
+        self._set_message(f"Проект восстановлен: страниц {len(pages)}")
+
+    def _schedule_autosave(self) -> None:
+        if self._project_path is None:
+            return
+        delay = self._autosave.mark_dirty()
+        self._autosave_timer.stop()
+        self._autosave_timer.start(delay)
+
+    def _on_autosave_timeout(self) -> None:
+        self._autosave.flush()
+
+    def _perform_autosave(self) -> None:
+        if self._project_path is None:
+            return
+        result = save_project(
+            self._session.project,
+            self._project_repository,
+            self._project_path,
+        )
+        if not result.success:
+            self._set_message(result.error_message or "Не удалось сохранить проект.")
+
+    def _flush_pending_autosave(self) -> None:
+        self._autosave_timer.stop()
+        self._autosave.flush()
+
     def closeEvent(self, event: QCloseEvent) -> None:
+        self._flush_pending_autosave()
         if self._workspace is not None:
             self._workspace.cleanup()
         super().closeEvent(event)

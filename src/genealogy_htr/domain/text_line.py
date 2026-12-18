@@ -14,3 +14,4 @@ class TextLine:
     width: int
     height: int
     text: str = field(default="")
+    error: str | None = None

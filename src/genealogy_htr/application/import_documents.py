@@ -129,9 +129,10 @@ class ImportDocuments:
         if not page_paths:
             raise ReaderError(ImportErrorCode.NO_PAGES, "файл не содержит доступных страниц.")
 
+        normalized_source = normalize_source_path(source_path)
         document = Document(
             name=source_path.name,
-            source_path=normalize_source_path(source_path),
+            source_path=normalized_source,
         )
         for number, page_path in enumerate(page_paths, start=1):
             document.add_page(
@@ -139,6 +140,7 @@ class ImportDocuments:
                     number=number,
                     image_path=Path(page_path),
                     status=PageStatus.PENDING,
+                    source_path=normalized_source,
                 )
             )
         return document

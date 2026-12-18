@@ -32,6 +32,7 @@ class Page:
     rotation: int = 0
     machine_text: str = ""
     corrected_text: str | None = None
+    source_path: Path | None = None
 
     @property
     def display_text(self) -> str:
