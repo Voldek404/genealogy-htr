@@ -70,12 +70,18 @@ if _available("transformers"):
         filter=lambda name: ".tests" not in name,
     )
 
+EXCLUDED_MODEL_SUFFIXES = {".mlmodel", ".safetensors"}
+
 if _available("kraken"):
     hiddenimports += collect_submodules(
         "kraken",
         filter=lambda name: ".tests" not in name,
     )
-    datas += collect_data_files("kraken")
+    datas += [
+        (src, dest)
+        for src, dest in collect_data_files("kraken")
+        if Path(src).suffix.lower() not in EXCLUDED_MODEL_SUFFIXES
+    ]
 
 if _available("huggingface_hub"):
     hiddenimports += collect_submodules(

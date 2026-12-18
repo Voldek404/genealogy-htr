@@ -86,7 +86,7 @@ def test_pyinstaller_spec_is_onedir_windowed_with_models_catalog_and_shim() -> N
     assert "excludes=[" in spec
     assert "\"pytest\"" in spec
     assert "\"tests\"" in spec
-    assert ".safetensors" not in spec
+    assert 'EXCLUDED_MODEL_SUFFIXES = {".mlmodel", ".safetensors"}' in spec
     assert "blla.mlmodel" not in spec
 
 
