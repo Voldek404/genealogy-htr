@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from genealogy_htr.infrastructure.app_settings import AppSettings
+from genealogy_htr.platform_paths import extended_length_path
 
 logger = logging.getLogger(__name__)
 
@@ -222,7 +223,7 @@ class HttpsDownloader:
             with urllib.request.urlopen(  # noqa: S310 - схема https проверена выше
                 request,
                 timeout=DOWNLOAD_TIMEOUT_SECONDS,
-            ) as response, Path(destination).open("wb") as handle:
+            ) as response, extended_length_path(destination).open("wb") as handle:
                 raw_length = response.headers.get("Content-Length")
                 content_length: int | None = None
                 if isinstance(raw_length, str):
@@ -333,7 +334,7 @@ def parse_model_catalog(data: Mapping[str, Any]) -> ModelCatalog:
 def load_model_catalog(path: Path) -> ModelCatalog:
     """Читает закреплённый каталог моделей из TOML-файла."""
     try:
-        raw = Path(path).read_bytes()
+        raw = extended_length_path(path).read_bytes()
     except OSError as exc:
         raise ModelCatalogError() from exc
     try:
@@ -358,7 +359,7 @@ def locate_models_catalog() -> Path:
     candidates.append(Path(sys.executable).resolve().parent / "models.toml")
     candidates.append(Path.cwd() / "models.toml")
     for candidate in candidates:
-        if candidate.is_file():
+        if extended_length_path(candidate).is_file():
             return candidate
     raise ModelCatalogError()
 
@@ -372,7 +373,7 @@ def resolve_models_directory(default_directory: Path, settings: AppSettings) -> 
 
 def _file_sha256(path: Path) -> str:
     digest = hashlib.sha256()
-    with path.open("rb") as handle:
+    with extended_length_path(path).open("rb") as handle:
         while True:
             chunk = handle.read(DOWNLOAD_CHUNK_SIZE)
             if not chunk:
@@ -430,7 +431,7 @@ class ModelStore:
         check_hashes: bool = True,
     ) -> FileVerification:
         """Проверяет наличие, размер и SHA-256 одного файла."""
-        path = self.file_path(model_key, file_spec.path)
+        path = extended_length_path(self.file_path(model_key, file_spec.path))
         if not path.is_file():
             return FileVerification(file_spec.path, False, ("missing",))
         try:
@@ -524,7 +525,7 @@ class ModelStore:
         downloaded_bytes = 0
         downloaded_files: list[str] = []
         try:
-            self._root.mkdir(parents=True, exist_ok=True)
+            extended_length_path(self._root).mkdir(parents=True, exist_ok=True)
         except OSError as exc:
             raise ModelDownloadError("write_error", WRITE_ERROR_MESSAGE) from exc
 
@@ -532,11 +533,13 @@ class ModelStore:
             if cancel_requested is not None and cancel_requested():
                 raise ModelDownloadCancelled()
             target = self.file_path(model_key, file_spec.path)
+            fs_target = extended_length_path(target)
             temp = target.with_name(f".{target.name}.part")
+            fs_temp = extended_length_path(temp)
             try:
-                target.parent.mkdir(parents=True, exist_ok=True)
-                if temp.exists():
-                    temp.unlink()
+                fs_target.parent.mkdir(parents=True, exist_ok=True)
+                if fs_temp.exists():
+                    fs_temp.unlink()
             except OSError as exc:
                 raise ModelDownloadError("write_error", WRITE_ERROR_MESSAGE) from exc
             url = self._catalog.file_url(model_key, file_spec.path)
@@ -585,23 +588,23 @@ class ModelStore:
                     raise ModelDownloadError("download_error", DOWNLOAD_ERROR_MESSAGE) from exc
                 if cancel_requested is not None and cancel_requested():
                     raise ModelDownloadCancelled()
-                if not temp.is_file():
+                if not fs_temp.is_file():
                     raise ModelDownloadError("download_error", DOWNLOAD_ERROR_MESSAGE)
                 try:
-                    size = temp.stat().st_size
+                    size = fs_temp.stat().st_size
                     digest = _file_sha256(temp) if size == file_spec.size_bytes else ""
                 except OSError as exc:
                     raise ModelDownloadError("write_error", WRITE_ERROR_MESSAGE) from exc
                 if size != file_spec.size_bytes or digest != file_spec.sha256:
                     raise ModelDownloadError("integrity_error", INTEGRITY_ERROR_MESSAGE)
                 try:
-                    os.replace(temp, target)
+                    os.replace(fs_temp, fs_target)
                 except OSError as exc:
                     raise ModelDownloadError("write_error", WRITE_ERROR_MESSAGE) from exc
             except Exception:
                 try:
-                    if temp.exists():
-                        temp.unlink()
+                    if fs_temp.exists():
+                        fs_temp.unlink()
                 except OSError:
                     logger.warning("Model temp cleanup failed: code=cleanup_error")
                 raise

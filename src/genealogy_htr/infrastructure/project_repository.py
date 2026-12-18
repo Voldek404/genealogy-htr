@@ -12,6 +12,7 @@ from typing import Any
 from genealogy_htr.application.save_project import ProjectStorageError
 from genealogy_htr.domain import Document, DocumentProject, Page, PageStatus, TextLine
 from genealogy_htr.domain.project import PROJECT_SCHEMA_VERSION
+from genealogy_htr.platform_paths import extended_length_path
 
 WRITE_ERROR_MESSAGE = (
     "Не удалось сохранить проект: проверьте права и свободное место на диске."
@@ -201,7 +202,8 @@ def deserialize_project(data: Any) -> DocumentProject:
 
 
 def _atomic_write_text(path: Path, text: str) -> None:
-    directory = path.parent
+    target = extended_length_path(path)
+    directory = target.parent
     tmp_path: Path | None = None
     try:
         directory.mkdir(parents=True, exist_ok=True)
@@ -215,7 +217,7 @@ def _atomic_write_text(path: Path, text: str) -> None:
             handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(tmp_path, path)
+        os.replace(tmp_path, target)
         tmp_path = None
     except OSError as exc:
         raise ProjectStorageError("write_error", WRITE_ERROR_MESSAGE) from exc
@@ -231,7 +233,7 @@ class JsonProjectRepository:
     def load(self, path: Path) -> DocumentProject:
         target = Path(path)
         try:
-            raw = target.read_text(encoding="utf-8")
+            raw = extended_length_path(target).read_text(encoding="utf-8")
         except UnicodeDecodeError as exc:
             raise _invalid("Файл не является корректным UTF-8.") from exc
         except OSError as exc:

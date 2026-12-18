@@ -10,6 +10,7 @@ from pathlib import Path
 
 from genealogy_htr.application.project_repository import ProjectRepository
 from genealogy_htr.domain import DocumentProject
+from genealogy_htr.platform_paths import extended_length_path
 
 logger = logging.getLogger(__name__)
 
@@ -112,7 +113,7 @@ def load_project(
 ) -> ProjectLoadResult:
     """Загружает проект, преобразуя ошибки чтения в контролируемый результат."""
     target = Path(path)
-    if not target.exists():
+    if not extended_length_path(target).exists():
         return ProjectLoadResult(path=target, missing=True)
     try:
         project = repository.load(target)

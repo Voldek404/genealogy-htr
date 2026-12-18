@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Protocol
 
 from genealogy_htr.domain import Document, DocumentProject, Page
+from genealogy_htr.platform_paths import extended_length_path
 
 logger = logging.getLogger(__name__)
 
@@ -296,7 +297,7 @@ def run_export(
     result = ExportResult(mode=mode, directory=directory)
     errors: list[str] = []
     for item in planned:
-        if item.path.exists() and not confirm_overwrite(item.path):
+        if extended_length_path(item.path).exists() and not confirm_overwrite(item.path):
             result.skipped.append(item.path)
             continue
         try:

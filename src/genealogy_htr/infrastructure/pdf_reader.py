@@ -7,6 +7,7 @@ from pathlib import Path
 import pymupdf
 
 from genealogy_htr.application.import_result import ImportErrorCode, ReaderError
+from genealogy_htr.platform_paths import extended_length_path
 
 PDF_RENDER_DPI = 300
 
@@ -16,7 +17,7 @@ class PdfReader:
 
     def read_pages(self, source_path: Path, output_dir: Path, file_token: str) -> list[Path]:
         try:
-            document = pymupdf.open(source_path)
+            document = pymupdf.open(str(extended_length_path(source_path)))
         except (pymupdf.FileDataError, pymupdf.EmptyFileError, RuntimeError, ValueError) as exc:
             raise ReaderError(
                 ImportErrorCode.INVALID_PDF,
@@ -61,8 +62,8 @@ class PdfReader:
 
                 target = output_dir / f"{file_token}_page_{page_index + 1:04d}.png"
                 try:
-                    output_dir.mkdir(parents=True, exist_ok=True)
-                    target.write_bytes(pixmap.tobytes("png"))
+                    extended_length_path(output_dir).mkdir(parents=True, exist_ok=True)
+                    extended_length_path(target).write_bytes(pixmap.tobytes("png"))
                 except OSError as exc:
                     raise ReaderError(
                         ImportErrorCode.READ_ERROR,

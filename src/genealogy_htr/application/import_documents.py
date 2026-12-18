@@ -21,6 +21,7 @@ from genealogy_htr.application.supported_formats import (
     normalized_extension,
 )
 from genealogy_htr.domain import Document, Page, PageStatus
+from genealogy_htr.platform_paths import extended_length_path
 
 logger = logging.getLogger(__name__)
 
@@ -61,7 +62,7 @@ class ImportDocuments:
 
     def import_files(self, paths: Sequence[Path]) -> ImportResult:
         """Импортирует файлы в исходном порядке, не прерываясь на ошибках."""
-        self._working_directory.mkdir(parents=True, exist_ok=True)
+        extended_length_path(self._working_directory).mkdir(parents=True, exist_ok=True)
         result = ImportResult()
 
         for raw_path in paths:
@@ -102,10 +103,11 @@ class ImportDocuments:
         return result
 
     def _import_single_file(self, source_path: Path) -> Document:
-        if not source_path.exists():
+        source_fs = extended_length_path(source_path)
+        if not source_fs.exists():
             raise ReaderError(ImportErrorCode.FILE_NOT_FOUND, "файл не найден.")
 
-        if not source_path.is_file():
+        if not source_fs.is_file():
             raise ReaderError(ImportErrorCode.READ_ERROR, "путь не является файлом.")
 
         extension = normalized_extension(source_path)

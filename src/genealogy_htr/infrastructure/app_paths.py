@@ -7,6 +7,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from genealogy_htr.platform_paths import extended_length_path
+
 DATA_DIR_ENV = "GENEALOGY_HTR_DATA_DIR"
 APP_DIR_NAME = "GenealogyHTR"
 
@@ -68,7 +70,7 @@ class AppDataPaths:
 
     def ensure_directories(self) -> None:
         """Создаёт основные каталоги, если они ещё не существуют."""
-        self.projects_dir.mkdir(parents=True, exist_ok=True)
-        self.working_images_dir.mkdir(parents=True, exist_ok=True)
-        self.models_dir.mkdir(parents=True, exist_ok=True)
-        self.logs_dir.mkdir(parents=True, exist_ok=True)
+        extended_length_path(self.projects_dir).mkdir(parents=True, exist_ok=True)
+        extended_length_path(self.working_images_dir).mkdir(parents=True, exist_ok=True)
+        extended_length_path(self.models_dir).mkdir(parents=True, exist_ok=True)
+        extended_length_path(self.logs_dir).mkdir(parents=True, exist_ok=True)

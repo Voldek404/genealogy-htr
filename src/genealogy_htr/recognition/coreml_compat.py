@@ -20,6 +20,8 @@ from collections.abc import Iterator, MutableMapping
 from pathlib import Path
 from typing import Any
 
+from genealogy_htr.platform_paths import extended_length_path
+
 SHIM_MARKER = "__genealogy_htr_coreml_shim__"
 
 _COREML_PROTO_MODULES = (
@@ -117,7 +119,7 @@ def _build_models_modules(protos: dict[str, types.ModuleType]) -> dict[str, type
             if isinstance(model, (str, os.PathLike)):
                 path = Path(model)
                 try:
-                    data = path.read_bytes()
+                    data = extended_length_path(path).read_bytes()
                 except OSError as exc:
                     raise TypeError(f"Could not read CoreML model {path}: {exc}") from exc
                 if not data:
@@ -149,7 +151,7 @@ def _build_models_modules(protos: dict[str, types.ModuleType]) -> dict[str, type
             return self._spec
 
         def save(self, path: Any) -> None:
-            target = Path(path)
+            target = extended_length_path(Path(path))
             target.write_bytes(self._spec.SerializeToString())
 
     class NeuralNetworkBuilder:

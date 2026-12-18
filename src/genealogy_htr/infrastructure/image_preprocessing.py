@@ -7,6 +7,7 @@ from typing import Any
 
 from PIL import Image
 
+from genealogy_htr.platform_paths import extended_length_path
 from genealogy_htr.recognition.preprocessing import ImagePreprocessingError
 from genealogy_htr.recognition.segmenter import LineRegion
 
@@ -30,7 +31,7 @@ class PillowImagePreprocessor:
                 "Некорректный угол поворота страницы.",
             )
         try:
-            with Image.open(image_path) as source:
+            with Image.open(extended_length_path(image_path)) as source:
                 source.load()
                 image = source.convert("RGB")
         except (OSError, ValueError, SyntaxError) as exc:

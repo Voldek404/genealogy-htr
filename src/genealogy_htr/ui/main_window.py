@@ -66,6 +66,7 @@ from genealogy_htr.infrastructure.import_service import create_import_scenario
 from genealogy_htr.infrastructure.project_repository import JsonProjectRepository
 from genealogy_htr.infrastructure.text_writer import AtomicTextWriter
 from genealogy_htr.infrastructure.working_directory import SessionWorkingDirectory
+from genealogy_htr.platform_paths import extended_length_path
 from genealogy_htr.ui.page_viewer import PageViewer
 from genealogy_htr.ui.thumbnails import THUMBNAIL_SIZE, make_thumbnail_icon
 from genealogy_htr.ui.transcription_editor import TranscriptionEditor
@@ -123,7 +124,7 @@ class MainWindow(QMainWindow):
             self._working_directory = data_paths.working_images_dir
         elif project_path is not None:
             self._working_directory = Path(project_path).parent / "working"
-            self._working_directory.mkdir(parents=True, exist_ok=True)
+            extended_length_path(self._working_directory).mkdir(parents=True, exist_ok=True)
         else:
             self._workspace = SessionWorkingDirectory.create()
             self._working_directory = self._workspace.path

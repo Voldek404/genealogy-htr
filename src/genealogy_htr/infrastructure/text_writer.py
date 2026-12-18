@@ -7,16 +7,18 @@ import os
 import tempfile
 from pathlib import Path
 
+from genealogy_htr.platform_paths import extended_length_path
+
 
 class AtomicTextWriter:
     """Пишет текст во временный файл рядом с целевым и заменяет его атомарно."""
 
     def write_text(self, path: Path, text: str) -> None:
         """Сохраняет UTF-8 текст, не оставляя временных файлов после успеха."""
-        target = Path(path)
+        target = extended_length_path(Path(path))
         target.parent.mkdir(parents=True, exist_ok=True)
         descriptor, temporary_name = tempfile.mkstemp(
-            prefix=f".{target.name}.",
+            prefix=f".{Path(path).name}.",
             suffix=".tmp",
             dir=target.parent,
         )
@@ -29,5 +31,5 @@ class AtomicTextWriter:
             os.replace(temporary_path, target)
         except BaseException:
             with contextlib.suppress(OSError):
-                temporary_path.unlink(missing_ok=True)
+                extended_length_path(temporary_path).unlink(missing_ok=True)
             raise

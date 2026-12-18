@@ -7,6 +7,7 @@ from pathlib import Path
 from PIL import Image, UnidentifiedImageError
 
 from genealogy_htr.application.import_result import ImportErrorCode, ReaderError
+from genealogy_htr.platform_paths import extended_length_path
 
 
 def _normalize_frame(frame: Image.Image) -> Image.Image:
@@ -23,7 +24,7 @@ class ImageReader:
 
     def read_pages(self, source_path: Path, output_dir: Path, file_token: str) -> list[Path]:
         try:
-            with Image.open(source_path) as image:
+            with Image.open(extended_length_path(source_path)) as image:
                 frame_count = int(getattr(image, "n_frames", 1))
                 if frame_count < 1:
                     raise ReaderError(
@@ -50,8 +51,8 @@ class ImageReader:
         for page_index, frame in enumerate(frames, start=1):
             target = output_dir / f"{file_token}_page_{page_index:04d}.png"
             try:
-                output_dir.mkdir(parents=True, exist_ok=True)
-                frame.save(target, format="PNG")
+                extended_length_path(output_dir).mkdir(parents=True, exist_ok=True)
+                frame.save(extended_length_path(target), format="PNG")
             except OSError as exc:
                 raise ReaderError(
                     ImportErrorCode.READ_ERROR,

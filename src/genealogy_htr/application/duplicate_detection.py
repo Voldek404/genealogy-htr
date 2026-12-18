@@ -7,11 +7,20 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from genealogy_htr.domain import Document
+from genealogy_htr.platform_paths import (
+    extended_length_path,
+    strip_extended_length_prefix,
+)
 
 
 def normalize_source_path(path: Path | str) -> Path:
     """Нормализует путь к абсолютному виду без символических звеньев."""
-    return Path(path).expanduser().resolve()
+    raw = Path(path).expanduser()
+    try:
+        resolved = extended_length_path(raw).resolve()
+    except OSError:
+        resolved = extended_length_path(raw)
+    return strip_extended_length_prefix(resolved)
 
 
 @dataclass(slots=True)

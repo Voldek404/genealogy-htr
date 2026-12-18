@@ -6,6 +6,11 @@ import logging
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
+from genealogy_htr.platform_paths import (
+    extended_length_path,
+    strip_extended_length_prefix,
+)
+
 LOGGER_NAME = "genealogy_htr"
 LOG_FILE_NAME = "genealogy-htr.log"
 MAX_LOG_BYTES = 1_000_000
@@ -20,8 +25,10 @@ def configure_logging(logs_dir: Path) -> Path:
     """Настраивает ротационный файловый обработчик и возвращает путь к логу."""
     global _configured_path
     target_dir = Path(logs_dir)
-    target_dir.mkdir(parents=True, exist_ok=True)
-    log_path = (target_dir / LOG_FILE_NAME).resolve()
+    extended_length_path(target_dir).mkdir(parents=True, exist_ok=True)
+    log_path = strip_extended_length_prefix(
+        extended_length_path(target_dir / LOG_FILE_NAME).resolve()
+    )
 
     logger = logging.getLogger(LOGGER_NAME)
     if _configured_path == log_path and any(
@@ -35,7 +42,7 @@ def configure_logging(logs_dir: Path) -> Path:
             handler.close()
 
     handler = RotatingFileHandler(
-        log_path,
+        str(extended_length_path(log_path)),
         maxBytes=MAX_LOG_BYTES,
         backupCount=BACKUP_COUNT,
         encoding="utf-8",

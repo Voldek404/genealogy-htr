@@ -31,6 +31,7 @@ from genealogy_htr.infrastructure.model_store import (
     ModelDownloadProgress,
     ModelStore,
 )
+from genealogy_htr.platform_paths import extended_length_path
 from genealogy_htr.ui.workers import ModelDownloadWorker
 
 logger = logging.getLogger(__name__)
@@ -215,7 +216,7 @@ class FirstRunDialog(QDialog):
         settings = self._settings_store.load()
         settings.models_directory = str(new_directory)
         try:
-            new_directory.mkdir(parents=True, exist_ok=True)
+            extended_length_path(new_directory).mkdir(parents=True, exist_ok=True)
             self._settings_store.save(settings)
         except OSError as exc:
             logger.warning(

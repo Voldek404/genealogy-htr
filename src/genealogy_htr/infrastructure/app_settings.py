@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
+from genealogy_htr.platform_paths import extended_length_path
+
 
 @dataclass(slots=True)
 class AppSettings:
@@ -68,7 +70,7 @@ class JsonSettingsStore:
 
     def load(self) -> AppSettings:
         try:
-            raw = self._path.read_text(encoding="utf-8")
+            raw = extended_length_path(self._path).read_text(encoding="utf-8")
         except OSError:
             return AppSettings()
         try:
@@ -94,7 +96,8 @@ class JsonSettingsStore:
         if settings.models_directory:
             payload["models_directory"] = settings.models_directory
         text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
-        directory = self._path.parent
+        target = extended_length_path(self._path)
+        directory = target.parent
         directory.mkdir(parents=True, exist_ok=True)
         tmp_path: Path | None = None
         try:
@@ -108,7 +111,7 @@ class JsonSettingsStore:
                 handle.write(text)
                 handle.flush()
                 os.fsync(handle.fileno())
-            os.replace(tmp_path, self._path)
+            os.replace(tmp_path, target)
             tmp_path = None
         finally:
             if tmp_path is not None:

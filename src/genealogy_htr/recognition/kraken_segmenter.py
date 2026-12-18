@@ -13,6 +13,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from genealogy_htr.platform_paths import extended_length_path
 from genealogy_htr.recognition.coreml_compat import install_coreml_compat
 from genealogy_htr.recognition.segmenter import LineRegion
 
@@ -47,7 +48,7 @@ def load_kraken_segmentation_model(model_path: Path) -> Any:
             "Не удалось импортировать Kraken для сегментации страницы."
         ) from exc
     try:
-        return SegmentationTaskModel.load_model(Path(model_path))
+        return SegmentationTaskModel.load_model(extended_length_path(Path(model_path)))
     except Exception as exc:  # noqa: BLE001 - ошибка загрузки модели
         raise KrakenSegmentationError("Не удалось загрузить модель сегментации.") from exc
 
@@ -174,7 +175,7 @@ class KrakenBllaSegmenter:
 
     def _ensure_model(self) -> tuple[Any, Any]:
         if self._model is None:
-            if not self._model_path.is_file():
+            if not extended_length_path(self._model_path).is_file():
                 raise FileNotFoundError(
                     f"Модель сегментации не найдена: {self._model_path.name}"
                 )

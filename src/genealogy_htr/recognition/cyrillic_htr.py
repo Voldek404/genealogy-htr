@@ -19,6 +19,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from genealogy_htr.platform_paths import extended_length_path
+
 if TYPE_CHECKING:
     from PIL import Image
 
@@ -78,7 +80,7 @@ def read_processor_config(model_dir: Path) -> dict[str, Any]:
     """Читает локальный ``processor_config.json`` закреплённой модели."""
     path = Path(model_dir) / PROCESSOR_CONFIG_NAME
     try:
-        raw = path.read_text(encoding="utf-8")
+        raw = extended_length_path(path).read_text(encoding="utf-8")
     except OSError as exc:
         raise CyrillicHtrError("Не найден локальный конфигурационный файл модели.") from exc
     try:
@@ -117,7 +119,7 @@ def _load_image_processor(
         )
     try:
         return auto_image_processor.from_pretrained(
-            str(model_dir),
+            str(extended_length_path(model_dir)),
             local_files_only=True,
             trust_remote_code=False,
         )
@@ -184,17 +186,18 @@ class CyrillicHtrRecognizer:
     def _load_components(self) -> _LoadedComponents:
         if self._components is not None:
             return self._components
-        if not self._model_dir.is_dir():
+        if not extended_length_path(self._model_dir).is_dir():
             raise CyrillicHtrError("Каталог локальной модели распознавания не найден.")
         torch, transformers = self._modules_provider()
         processor_config = read_processor_config(self._model_dir)
         image_processor = _load_image_processor(
             transformers, self._model_dir, processor_config
         )
+        local_model_path = str(extended_length_path(self._model_dir))
 
         try:
             tokenizer = transformers.AutoTokenizer.from_pretrained(
-                str(self._model_dir),
+                local_model_path,
                 local_files_only=True,
                 trust_remote_code=False,
             )
@@ -211,7 +214,7 @@ class CyrillicHtrRecognizer:
 
         try:
             model = transformers.VisionEncoderDecoderModel.from_pretrained(
-                str(self._model_dir),
+                local_model_path,
                 local_files_only=True,
                 trust_remote_code=False,
             )
