@@ -1,0 +1,28 @@
+# Закреплённый каталог локальных моделей Genealogy HTR.
+# Revision и SHA-256 проверены по публичным метаданным Hugging Face 2026-12-18.
+# Модели не входят в установщик и загружаются при первом запуске по HTTPS.
+
+schema_version = 1
+
+[models.segmenter]
+title = "Kraken BLLA (сегментация строк)"
+repo_id = "small-models-for-glam/kraken-blla-base"
+revision = "3e91a744c37defc10c3714d9f0f4fa54174fe5c0"
+license = "Apache-2.0"
+files = [
+    { path = "blla.mlmodel", size = 5047641, sha256 = "a3ccc7309fe8df62d1cbd372706edc73db6a2a32806e3758522ed8528a734073" },
+]
+
+[models.recognizer]
+title = "Cyrillic Large Handwritten (распознавание строк)"
+repo_id = "Kansallisarkisto/cyrillic-large-handwritten"
+revision = "e2f188dd4269b51fd3b4f0dfaccd0d2e39fd103f"
+license = "Apache-2.0"
+files = [
+    { path = "config.json", size = 3127, sha256 = "423e2ff29340bf603fe1f6ee8bc5edebf66b199005b7c6c10f1965bc715657cf" },
+    { path = "generation_config.json", size = 983, sha256 = "207901d8eee195d5abae05bd622a9b71a3f6730993dee565d50ebc7ca6e11edd" },
+    { path = "model.safetensors", size = 2442307624, sha256 = "b90967859aaad80491df4001209adf9a269ca1744a9134c20f3e0182e453da67" },
+    { path = "processor_config.json", size = 610, sha256 = "2579d97d47976cadb63054fe64671008b6979e8f91f9f985eb9e282c29a2ed0b" },
+    { path = "tokenizer.json", size = 5384185, sha256 = "fc772d6bde5b6d1867ddd610537734dfb389cad414f812b712085c5c1f536ea7" },
+    { path = "tokenizer_config.json", size = 561, sha256 = "896749186a34c26e594a45d03f83b0a1feffd55afa69d258234a4bbaebf08100" },
+]

@@ -38,3 +38,26 @@ def test_in_memory_settings_store_roundtrip() -> None:
     assert store.load().normalization_warning_shown is False
     store.save(AppSettings(normalization_warning_shown=True))
     assert store.load().normalization_warning_shown is True
+
+
+def test_models_directory_setting_roundtrip_and_omitted_when_default(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "settings.json"
+    store = JsonSettingsStore(path)
+
+    store.save(AppSettings(normalization_warning_shown=False, models_directory="/models/x"))
+    assert json.loads(path.read_text(encoding="utf-8")) == {
+        "normalization_warning_shown": False,
+        "models_directory": "/models/x",
+    }
+    assert store.load().models_directory == "/models/x"
+
+    store.save(AppSettings(normalization_warning_shown=False, models_directory=None))
+    assert json.loads(path.read_text(encoding="utf-8")) == {
+        "normalization_warning_shown": False
+    }
+
+    memory = InMemorySettingsStore()
+    memory.save(AppSettings(models_directory="/models/y"))
+    assert memory.load().models_directory == "/models/y"

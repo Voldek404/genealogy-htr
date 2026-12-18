@@ -16,6 +16,7 @@ class AppSettings:
     """Пользовательские настройки приложения."""
 
     normalization_warning_shown: bool = False
+    models_directory: str | None = None
 
 
 class SettingsStore(Protocol):
@@ -37,17 +38,20 @@ class InMemorySettingsStore:
         self._settings = AppSettings(
             normalization_warning_shown=(
                 settings.normalization_warning_shown if settings is not None else False
-            )
+            ),
+            models_directory=settings.models_directory if settings is not None else None,
         )
 
     def load(self) -> AppSettings:
         return AppSettings(
-            normalization_warning_shown=self._settings.normalization_warning_shown
+            normalization_warning_shown=self._settings.normalization_warning_shown,
+            models_directory=self._settings.models_directory,
         )
 
     def save(self, settings: AppSettings) -> None:
         self._settings = AppSettings(
-            normalization_warning_shown=settings.normalization_warning_shown
+            normalization_warning_shown=settings.normalization_warning_shown,
+            models_directory=settings.models_directory,
         )
 
 
@@ -74,14 +78,21 @@ class JsonSettingsStore:
         if not isinstance(data, dict):
             return AppSettings()
         value = data.get("normalization_warning_shown", False)
+        raw_models_directory = data.get("models_directory")
+        models_directory: str | None = None
+        if isinstance(raw_models_directory, str) and raw_models_directory.strip():
+            models_directory = raw_models_directory
         return AppSettings(
-            normalization_warning_shown=value if isinstance(value, bool) else False
+            normalization_warning_shown=value if isinstance(value, bool) else False,
+            models_directory=models_directory,
         )
 
     def save(self, settings: AppSettings) -> None:
-        payload = {
+        payload: dict[str, object] = {
             "normalization_warning_shown": bool(settings.normalization_warning_shown),
         }
+        if settings.models_directory:
+            payload["models_directory"] = settings.models_directory
         text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
         directory = self._path.parent
         directory.mkdir(parents=True, exist_ok=True)
