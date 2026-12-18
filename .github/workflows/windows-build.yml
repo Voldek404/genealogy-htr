@@ -1,0 +1,117 @@
+name: Windows build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-build:
+    runs-on: windows-latest
+    env:
+      QT_QPA_PLATFORM: offscreen
+      PYTHONUTF8: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11 x64
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          architecture: x64
+          cache: pip
+
+      - name: Install locked dependencies
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.lock
+          python -m pip install --no-deps -e .
+          python -m pip install --no-deps kraken==7.1.1
+          python -m pip install pyinstaller==6.22.3
+
+      - name: Verify coremltools is not installed
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          python -c "import importlib.util, sys; sys.exit(1 if importlib.util.find_spec('coremltools') else 0)"
+
+      - name: Run tests and static checks
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          pytest -q
+          ruff check .
+          mypy
+          git diff --check
+
+      - name: Verify Kraken shim loads pinned blla.mlmodel
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          python tools/check_kraken_shim.py
+
+      - name: Build PyInstaller onedir
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          pyinstaller --noconfirm --clean packaging/pyinstaller.spec
+
+      - name: Verify bundle contents
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not (Test-Path 'dist/GenealogyHTR/GenealogyHTR.exe')) {
+            throw 'GenealogyHTR.exe was not produced'
+          }
+          $catalog = Get-ChildItem -Path 'dist/GenealogyHTR' -Recurse -Filter 'models.toml'
+          if (-not $catalog) {
+            throw 'models.toml was not bundled'
+          }
+          $weights = Get-ChildItem -Path 'dist/GenealogyHTR' -Recurse -Include '*.safetensors', '*.mlmodel'
+          if ($weights) {
+            throw 'Model weights must not be bundled'
+          }
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          choco install innosetup --no-progress -y
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) {
+            throw "ISCC.exe not found at $iscc"
+          }
+          & $iscc 'packaging\installer.iss'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload onedir application
+        uses: actions/upload-artifact@v4
+        with:
+          name: GenealogyHTR-windows-x64-onedir
+          path: dist/GenealogyHTR
+          if-no-files-found: error
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: GenealogyHTR-windows-x64-installer
+          path: dist/installer/*.exe
+          if-no-files-found: error

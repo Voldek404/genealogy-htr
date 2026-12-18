@@ -84,6 +84,9 @@ class FirstRunDialog(QDialog):
         self._failed = False
         self._worker: ModelDownloadWorker | None = None
         self._worker_thread: QThread | None = None
+        # Держим ссылки на worker/thread до сигнала thread.finished, чтобы
+        # немедленный повтор загрузки не уничтожил Python-обёртку работающего worker.
+        self._worker_resources: list[tuple[QThread, ModelDownloadWorker]] = []
         self._ready = self._store.is_ready(check_hashes=False)
 
         self.setWindowTitle(FIRST_RUN_TITLE)
@@ -261,6 +264,7 @@ class FirstRunDialog(QDialog):
         thread.finished.connect(thread.deleteLater)
         self._worker = worker
         self._worker_thread = thread
+        self._worker_resources.append((thread, worker))
         thread.start()
 
     def _on_download_progress(self, progress: ModelDownloadProgress) -> None:
@@ -315,9 +319,13 @@ class FirstRunDialog(QDialog):
 
     def _on_worker_thread_finished(self) -> None:
         sender = self.sender()
-        if sender is self._worker_thread:
-            self._worker = None
-            self._worker_thread = None
+        for index, (thread, worker) in enumerate(self._worker_resources):
+            if thread is sender:
+                self._worker_resources.pop(index)
+                if self._worker is worker:
+                    self._worker = None
+                    self._worker_thread = None
+                break
 
     @staticmethod
     def _ensure_gui_thread() -> None:
@@ -328,17 +336,17 @@ class FirstRunDialog(QDialog):
             logger.warning("First-run UI update ignored: code=wrong_thread")
 
     def _stop_worker(self) -> None:
-        worker = self._worker
-        thread = self._worker_thread
-        if worker is not None:
+        for _thread, worker in list(self._worker_resources):
             worker.request_cancel()
-        if thread is None or not thread.isRunning():
-            return
         deadline = time.monotonic() + 5.0
-        while thread.isRunning() and time.monotonic() < deadline:
+        while self._worker_resources and time.monotonic() < deadline:
             QApplication.processEvents()
-            thread.wait(20)
-        if thread.isRunning():
+            for thread, _worker in list(self._worker_resources):
+                if thread.isRunning():
+                    thread.wait(20)
+                else:
+                    QApplication.processEvents()
+        if self._worker_resources:
             logger.warning(
                 "Model download worker did not stop in time: code=worker_stop_timeout"
             )

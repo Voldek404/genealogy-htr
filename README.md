@@ -6,6 +6,7 @@
 
 - Python 3.11
 - Windows 11 x64 (целевая платформа)
+- Для сборки установщика: PyInstaller 6.22.3 и Inno Setup 6.3+
 
 ## Установка для разработки
 
@@ -75,6 +76,52 @@ GENEALOGY_HTR_SLOW_MODELS_DIR=/path/to/models \\
 pytest -m slow tests/test_slow_models_smoke.py
 ```
 
+## Зафиксированные зависимости Windows
+
+`requirements.lock` содержит полный набор версий для Windows 11 x64 / CPython 3.11: зависимости приложения, dev-инструменты и ML-стек. Kraken в lock не входит и ставится отдельно командой `pip install --no-deps kraken==7.1.1`; `coremltools` намеренно отсутствует, его чтение `.mlmodel` заменяет совместимый слой из `recognition/coreml_compat.py`.
+
+Lock подготовлен кросс-резолвом pip для `win_amd64`/`cp311` (команда указана в шапке файла) и проверяется установкой и импортом в Windows CI (`.github/workflows/windows-build.yml`). Локально на macOS фактическая установка Windows-набора и сборка `.exe` не выполнялись, поэтому окончательное подтверждение версий `torch`, `torchvision`, `Pillow`, `PyMuPDF`, `PySide6` остаётся за Windows CI или чистой Windows 11 VM.
+
+Установка окружения по lock на Windows:
+
+```powershell
+python -m venv .venv
+.venv\Scripts\activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements.lock
+python -m pip install --no-deps -e .
+python -m pip install --no-deps kraken==7.1.1
+python -m pip install pyinstaller==6.22.3
+```
+
+PyInstaller не включён в lock, потому что его зависимости платформенно-зависимы (`pefile`/`pywin32-ctypes` только для Windows), и ставится закреплённой версией отдельно.
+
+## Сборка Windows-версии и установщик
+
+Сборка выполняется на чистой Windows 11 x64 VM из корня репозитория после установки зависимостей по lock (см. раздел выше) и Inno Setup 6.3+:
+
+```powershell
+pytest -q
+ruff check .
+mypy
+git diff --check
+python tools\check_kraken_shim.py
+
+pyinstaller --noconfirm --clean packaging\pyinstaller.spec
+& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" packaging\installer.iss
+```
+
+`packaging/pyinstaller.spec` собирает приложение в режиме `onedir` без консольного окна (`console=False`) в `dist\GenealogyHTR`, включает `models.toml`, вендорные CoreML protobuf-модули и ML-пакеты при их наличии в среде сборки, исключает тесты и dev-инструменты. Веса моделей в бандл не попадают. `packaging/installer.iss` создаёт установщик `dist\installer\GenealogyHTR-0.1.0-windows-x64-setup.exe`: ярлык в меню «Пуск», необязательный ярлык на рабочем столе и деинсталлятор. Установка идёт в пользовательский каталог `%LOCALAPPDATA%\Programs\GenealogyHTR` без прав администратора.
+
+Деинсталлятор удаляет файлы приложения и не трогает проекты, расшифровки и настройки в `%LOCALAPPDATA%\GenealogyHTR`. Скачанные модели предлагается удалить отдельным вопросом, по умолчанию выбран ответ «Нет»; модели в пользовательском каталоге, отличном от каталога по умолчанию, удаляются вручную.
+
+Workflow `.github/workflows/windows-build.yml` запускается на `push`, `pull_request` и `workflow_dispatch`: ставит Python 3.11 x64 и зависимости по lock, проверяет отсутствие `coremltools`, запускает `pytest`, `ruff`, `mypy`, `git diff --check`, проверяет загрузку закреплённого `blla.mlmodel` через CoreML shim, собирает onedir и установщик и выгружает артефакты. В текущем окружении без remote/Windows runner этот workflow не запускался; его синтаксис проверяется локально. Спецификация PyInstaller проверена локальной smoke-сборкой onedir на macOS без ML-пакетов: `models.toml` попал в `_internal`, бинарник запустился headless с изолированным каталогом данных. Windows-сборка `.exe` и установщик остаются внешним ограничением.
+
+## Документация
+
+- `docs/user-guide.md` - краткое руководство пользователя по основному сценарию.
+- `docs/status.md` - матрица требований `SPEC.md`, статусы и перечень внешних ограничений.
+
 ## Модели и первый запуск
 
 Закреплённые источники, revision и SHA-256 моделей хранятся в `models.toml`:
@@ -99,7 +146,16 @@ pytest -m slow tests/test_slow_models_smoke.py
 ## Проверки
 
 ```bash
-pytest
+pytest -q
 ruff check .
 mypy
+git diff --check
 ```
+
+Headless-запуск приложения с изолированным каталогом данных (без сети и без реальных моделей):
+
+```bash
+GENEALOGY_HTR_DATA_DIR="$(mktemp -d)" QT_QPA_PLATFORM=offscreen python -m genealogy_htr
+```
+
+Обычный `pytest` не скачивает модели и не загружает ML-библиотеки; медленный smoke-тест реальных моделей запускается только явно с маркером `-m slow`. В стандартный лог `logs/genealogy-htr.log` пишутся путь, код и тип ошибки, длительность и номер страницы, но не изображения и не распознанный текст.
