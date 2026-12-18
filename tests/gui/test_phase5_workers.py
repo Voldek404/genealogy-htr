@@ -335,6 +335,41 @@ def test_device_label_reflects_injected_cpu_or_gpu_provider(
         window_failed.close()
 
 
+def test_closing_window_during_recognition_stops_worker_and_flushes_project(
+    qapp: QApplication,
+    tmp_path: Path,
+) -> None:
+    source = create_image(tmp_path / "scan.png", size=(200, 120))
+    regions = [
+        LineRegion(x=0, y=index * 20, width=50, height=10) for index in range(4)
+    ]
+    recognizer = SlowLineRecognizer(delay=0.08)
+    service = _service(
+        FakePageSegmenter(regions),
+        recognizer,
+        config=RecognitionConfig(line_batch_size=1),
+    )
+    window = _window(tmp_path / "data", files=[source], service=service)
+    window.add_files_button.click()
+    page = window.project.documents[0].pages[0]
+
+    window.recognize_button.click()
+    _wait_until(lambda: bool(page.lines) and bool(page.lines[0].text), timeout_ms=3000)
+    started = time.monotonic()
+    window.close()
+    elapsed = time.monotonic() - started
+
+    assert elapsed < 4.0
+    assert window.is_busy is False
+    assert window._worker is None  # type: ignore[attr-defined]
+    assert window._worker_thread is None  # type: ignore[attr-defined]
+    assert page.status is PageStatus.CANCELLED
+    assert page.lines[0].text
+    assert page.machine_text.startswith(page.lines[0].text)
+    saved = (tmp_path / "data" / "projects" / "current.ghtr").read_text(encoding="utf-8")
+    assert page.lines[0].text in saved
+
+
 def test_page_error_in_worker_does_not_block_other_page_and_restores_actions(
     qapp: QApplication,
     tmp_path: Path,

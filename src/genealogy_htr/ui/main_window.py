@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
@@ -524,7 +523,10 @@ class MainWindow(QMainWindow):
         worker.progress_changed.connect(self._on_recognition_progress)
         worker.failed.connect(self._on_recognition_failed)
         worker.finished.connect(self._on_recognition_finished)
-        worker.finished.connect(worker.deleteLater)
+        # Worker удаляется в главном потоке после thread.finished. Раньше здесь
+        # был worker.deleteLater: удаление Python-обёртки в рабочем потоке
+        # могло одновременно требовать GIL, пока главный поток в деструкторе
+        # QThread ждал завершения потока, что давало взаимную блокировку.
         worker.finished.connect(thread.quit)
         thread.finished.connect(self._on_worker_thread_finished)
         thread.finished.connect(thread.deleteLater)
@@ -854,13 +856,17 @@ class MainWindow(QMainWindow):
         thread = self._worker_thread
         if worker is not None:
             worker.request_cancel()
-        if thread is None or not thread.isRunning():
+        if thread is None:
             return
-        deadline = time.monotonic() + 5.0
-        while thread.isRunning() and time.monotonic() < deadline:
-            QApplication.processEvents()
-            thread.wait(20)
         if thread.isRunning():
-            logger.warning(
-                "Recognition worker did not stop in time: code=worker_stop_timeout"
-            )
+            thread.quit()
+            # wait() освобождает GIL, позволяя рабочему потоку корректно
+            # завершить текущую операцию и выйти из своего цикла событий.
+            if not thread.wait(5000):
+                logger.warning(
+                    "Recognition worker did not stop in time: code=worker_stop_timeout"
+                )
+                return
+        # Даём главному потоку обработать отложенные сигналы завершения,
+        # чтобы ссылки на worker и QThread были освобождены до закрытия окна.
+        QApplication.processEvents()

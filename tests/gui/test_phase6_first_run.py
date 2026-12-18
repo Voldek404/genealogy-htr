@@ -331,6 +331,34 @@ def test_first_run_cancel_stops_download_without_ready_model(
         dialog.close()
 
 
+def test_first_run_close_during_download_cancels_and_stops_worker(
+    qapp: QApplication,
+    tmp_path: Path,
+) -> None:
+    content = b"model-bytes"
+    catalog = _small_catalog(content)
+    downloader = SlowCancelDownloader(content)
+    store = ModelStore(catalog, tmp_path / "models", downloader=downloader)
+    dialog = FirstRunDialog(
+        catalog=catalog,
+        store=store,
+        settings_store=InMemorySettingsStore(),
+    )
+    try:
+        dialog.download_button.click()
+        _wait_until(lambda: downloader.started.is_set())
+        started = time.monotonic()
+        dialog.close()
+        elapsed = time.monotonic() - started
+
+        assert elapsed < 4.0
+        assert dialog.is_busy is False
+        assert dialog._worker_resources == []  # type: ignore[attr-defined]
+        assert store.is_ready(check_hashes=False) is False
+    finally:
+        dialog.close()
+
+
 def test_first_run_choose_directory_updates_settings_and_ready_state(
     qapp: QApplication,
     tmp_path: Path,

@@ -258,7 +258,10 @@ class FirstRunDialog(QDialog):
         worker.succeeded.connect(self._on_download_succeeded)
         worker.failed.connect(self._on_download_failed)
         worker.cancelled.connect(self._on_download_cancelled)
-        worker.finished.connect(worker.deleteLater)
+        # Worker удаляется в главном потоке после thread.finished (см.
+        # _on_worker_thread_finished), чтобы не удалять Python-обёртку в
+        # рабочем потоке одновременно с деструктором QThread в главном: такая
+        # гонка за GIL приводила к взаимной блокировке.
         worker.finished.connect(thread.quit)
         thread.finished.connect(self._on_worker_thread_finished)
         thread.finished.connect(thread.deleteLater)
@@ -336,19 +339,25 @@ class FirstRunDialog(QDialog):
             logger.warning("First-run UI update ignored: code=wrong_thread")
 
     def _stop_worker(self) -> None:
-        for _thread, worker in list(self._worker_resources):
+        resources = list(self._worker_resources)
+        for _thread, worker in resources:
             worker.request_cancel()
         deadline = time.monotonic() + 5.0
-        while self._worker_resources and time.monotonic() < deadline:
-            QApplication.processEvents()
-            for thread, _worker in list(self._worker_resources):
-                if thread.isRunning():
-                    thread.wait(20)
-                else:
-                    QApplication.processEvents()
+        for thread, _worker in resources:
+            if not thread.isRunning():
+                continue
+            thread.quit()
+            remaining_ms = max(0, int((deadline - time.monotonic()) * 1000))
+            # wait() освобождает GIL, позволяя потоку загрузки завершить
+            # текущую операцию и не блокировать удаление объектов.
+            if not thread.wait(remaining_ms):
+                logger.warning(
+                    "Model download worker did not stop in time: code=worker_stop_timeout"
+                )
+        QApplication.processEvents()
         if self._worker_resources:
             logger.warning(
-                "Model download worker did not stop in time: code=worker_stop_timeout"
+                "Model download workers remain after wait: code=worker_stop_timeout"
             )
 
     def closeEvent(self, event: QCloseEvent) -> None:
