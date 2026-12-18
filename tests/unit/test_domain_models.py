@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from genealogy_htr.domain import Document, DocumentProject, Page, TextLine
+from pathlib import Path
+
+from genealogy_htr.domain import Document, DocumentProject, Page, PageStatus, TextLine
 
 
 def test_text_line_holds_geometry_and_text() -> None:
@@ -33,6 +35,21 @@ def test_page_collects_lines_in_order() -> None:
     assert page.lines == [first, second]
 
 
+def test_page_defaults_to_pending_status_without_image() -> None:
+    page = Page(number=1)
+
+    assert page.status is PageStatus.PENDING
+    assert page.status == "Ожидает"
+    assert page.image_path is None
+
+
+def test_page_holds_working_image_path() -> None:
+    working_image = Path("/tmp/work/page_0001.png")
+    page = Page(number=1, image_path=working_image)
+
+    assert page.image_path == working_image
+
+
 def test_document_collects_pages_in_order() -> None:
     document = Document(name="метрическая книга")
     first_page = Page(number=1)
@@ -43,6 +60,14 @@ def test_document_collects_pages_in_order() -> None:
 
     assert document.name == "метрическая книга"
     assert document.pages == [first_page, second_page]
+    assert document.source_path is None
+
+
+def test_document_stores_source_path() -> None:
+    source = Path("/tmp/метрическая книга.pdf")
+    document = Document(name="метрическая книга.pdf", source_path=source)
+
+    assert document.source_path == source
 
 
 def test_project_collects_documents_in_order() -> None:

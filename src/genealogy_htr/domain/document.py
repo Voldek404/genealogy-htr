@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from genealogy_htr.domain.page import Page
 
@@ -13,6 +14,7 @@ class Document:
 
     name: str
     pages: list[Page] = field(default_factory=list)
+    source_path: Path | None = None
 
     def add_page(self, page: Page) -> None:
         """Добавляет страницу в конец документа."""

@@ -3,8 +3,22 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from enum import StrEnum
+from pathlib import Path
 
 from genealogy_htr.domain.text_line import TextLine
+
+
+class PageStatus(StrEnum):
+    """Статус обработки страницы."""
+
+    PENDING = "Ожидает"
+    SEGMENTING = "Выделение строк"
+    RECOGNIZING = "Распознавание"
+    DONE = "Готово"
+    USER_CORRECTED = "Исправлено пользователем"
+    ERROR = "Ошибка"
+    CANCELLED = "Отменено"
 
 
 @dataclass(slots=True)
@@ -13,6 +27,8 @@ class Page:
 
     number: int
     lines: list[TextLine] = field(default_factory=list)
+    image_path: Path | None = None
+    status: PageStatus = PageStatus.PENDING
 
     def add_line(self, line: TextLine) -> None:
         """Добавляет найденную строку в конец страницы."""

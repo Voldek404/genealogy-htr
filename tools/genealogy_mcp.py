@@ -2,17 +2,11 @@ from pathlib import Path
 
 from fastmcp import FastMCP
 
+from genealogy_htr.application.supported_formats import SUPPORTED_EXTENSION_SET
 
 mcp = FastMCP("Genealogy HTR")
 
-SUPPORTED_EXTENSIONS = {
-    ".jpg",
-    ".jpeg",
-    ".png",
-    ".tif",
-    ".tiff",
-    ".pdf",
-}
+SUPPORTED_EXTENSIONS = SUPPORTED_EXTENSION_SET
 
 
 @mcp.tool
