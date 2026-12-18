@@ -196,6 +196,95 @@ def test_page_error_in_ui_does_not_stop_other_pages(
         window.close()
 
 
+def test_recognition_checks_models_and_models_menu_opens_manager(
+    qapp: QApplication,
+    tmp_path: Path,
+) -> None:
+    data_dir = tmp_path / "data"
+    source = create_image(tmp_path / "source.png", size=(200, 120))
+    ready = {"value": False}
+    opened: list[int] = []
+    warnings: list[int] = []
+    window = MainWindow(
+        data_directory=data_dir,
+        file_dialog=lambda: [str(source)],
+        error_reporter=lambda title, message: None,
+        recognition_service=_service(),
+        confirm_normalization_warning=lambda: warnings.append(1) or True,
+        models_ready_provider=lambda: ready["value"],
+        open_models_manager=lambda: opened.append(1),
+        autosave_debounce_ms=50,
+    )
+    try:
+        assert window.models_menu.title() == "Модели"
+        assert window.models_action.text() == "Загрузка моделей и каталог..."
+        assert window.models_action.isEnabled() is True
+
+        window.models_action.trigger()
+        assert len(opened) == 1
+
+        window.add_files_button.click()
+        page = window.project.documents[0].pages[0]
+        assert page.status is PageStatus.PENDING
+
+        window.recognize_button.click()
+
+        assert window.is_busy is False
+        assert page.status is PageStatus.PENDING
+        assert warnings == []
+        assert len(opened) == 2
+        assert "Модели распознавания не загружены" in window.message_label.text()
+        assert "Загрузка моделей и каталог" in window.message_label.text()
+
+        ready["value"] = True
+        window.recognize_button.click()
+        _wait_until_idle(window)
+
+        assert page.status is PageStatus.DONE
+        assert warnings == [1]
+        assert len(opened) == 2
+        assert window.transcription_editor.text == page.machine_text
+    finally:
+        window.close()
+
+
+def test_models_unavailable_service_error_suggests_model_menu(
+    qapp: QApplication,
+    tmp_path: Path,
+) -> None:
+    data_dir = tmp_path / "data"
+    source = create_image(tmp_path / "source.png", size=(200, 120))
+
+    def failing_factory() -> RecognitionModels:
+        raise RuntimeError("models missing")
+
+    service = RecognitionService(
+        model_factory=failing_factory,
+        preprocessor=PillowImagePreprocessor(),
+    )
+    window = MainWindow(
+        data_directory=data_dir,
+        file_dialog=lambda: [str(source)],
+        error_reporter=lambda title, message: None,
+        recognition_service=service,
+        confirm_normalization_warning=lambda: True,
+        autosave_debounce_ms=50,
+    )
+    try:
+        window.add_files_button.click()
+        window.recognize_button.click()
+        _wait_until_idle(window)
+
+        page = window.project.documents[0].pages[0]
+        message = window.message_label.text()
+        assert page.status is PageStatus.ERROR
+        assert "модели недоступны" in message
+        assert "Модели → Загрузка моделей и каталог" in message
+        assert "Проверьте файл" not in message
+    finally:
+        window.close()
+
+
 def test_full_e2e_fake_models_edit_restart_and_export(
     qapp: QApplication,
     tmp_path: Path,

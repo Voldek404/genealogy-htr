@@ -28,6 +28,7 @@ from genealogy_htr.infrastructure.model_store import (
 )
 from genealogy_htr.ui.first_run import (
     FIRST_RUN_TITLE,
+    MODELS_MANAGER_TITLE,
     NOT_READY_STATUS,
     READY_STATUS,
     FirstRunDialog,
@@ -398,6 +399,50 @@ def test_first_run_choose_directory_updates_settings_and_ready_state(
         assert settings_store.load().models_directory == str(custom_dir)
         assert str(custom_dir) in settings_path.read_text(encoding="utf-8")
         assert downloader.calls == []
+    finally:
+        dialog.close()
+
+
+def test_first_run_refresh_state_tracks_models_and_ready_title(
+    qapp: QApplication,
+    tmp_path: Path,
+) -> None:
+    content = b"0123456789"
+    catalog = _small_catalog(content)
+    target = tmp_path / "models" / "segmenter" / "weights.bin"
+    store = ModelStore(catalog, tmp_path / "models", downloader=NeverCalledDownloader())
+    dialog = FirstRunDialog(
+        catalog=catalog,
+        store=store,
+        settings_store=InMemorySettingsStore(),
+    )
+    try:
+        assert dialog.is_ready is False
+        assert dialog.windowTitle() == FIRST_RUN_TITLE
+        assert dialog.title_label.text() == FIRST_RUN_TITLE
+
+        target.parent.mkdir(parents=True)
+        target.write_bytes(content)
+        dialog.refresh_state()
+
+        assert dialog.is_ready is True
+        assert dialog.windowTitle() == MODELS_MANAGER_TITLE
+        assert dialog.title_label.text() == MODELS_MANAGER_TITLE
+        assert dialog.status_label.text() == READY_STATUS
+        assert dialog.progress_bar.value() == 100
+        assert dialog.download_button.isEnabled() is False
+        assert dialog.close_button.text() == "Закрыть"
+
+        target.unlink()
+        dialog.refresh_state()
+
+        assert dialog.is_ready is False
+        assert dialog.windowTitle() == FIRST_RUN_TITLE
+        assert dialog.status_label.text() == NOT_READY_STATUS
+        assert dialog.progress_bar.value() == 0
+        assert dialog.download_button.isEnabled() is True
+        assert dialog.download_button.text() == "Скачать модели"
+        assert dialog.close_button.text() == "Позже"
     finally:
         dialog.close()
 

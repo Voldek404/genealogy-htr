@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, QThread, QTimer, QUrl
-from PySide6.QtGui import QCloseEvent, QDesktopServices
+from PySide6.QtGui import QAction, QCloseEvent, QDesktopServices
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -42,6 +42,7 @@ from genealogy_htr.application.import_result import ImportResult
 from genealogy_htr.application.project_repository import ProjectRepository
 from genealogy_htr.application.project_session import ProjectSession
 from genealogy_htr.application.recognize_pages import (
+    MODELS_UNAVAILABLE_ERROR,
     RecognitionProgress,
     RecognitionRunResult,
     RecognitionService,
@@ -79,6 +80,14 @@ NORMALIZATION_WARNING_TEXT = (
     "Модель может нормализовать некоторые дореформенные символы, например "
     "«ѣ» → «е» и «і» → «и», и не гарантирует сохранение дореформенной орфографии."
 )
+MODELS_MENU_TITLE = "Модели"
+MODELS_ACTION_TEXT = "Загрузка моделей и каталог..."
+MODELS_NOT_READY_MESSAGE = (
+    "Модели распознавания не загружены. Скачайте модели в окне «Модели → "
+    "Загрузка моделей и каталог...» и повторите распознавание."
+)
+MODELS_MANAGER_UNAVAILABLE_MESSAGE = "Управление моделями недоступно в этом режиме."
+MODELS_MANAGER_OPEN_ERROR_MESSAGE = "Не удалось открыть окно управления моделями."
 
 
 class MainWindow(QMainWindow):
@@ -108,6 +117,8 @@ class MainWindow(QMainWindow):
         confirm_normalization_warning: Callable[[], bool] | None = None,
         settings_store: SettingsStore | None = None,
         model_versions: Mapping[str, str] | None = None,
+        models_ready_provider: Callable[[], bool] | None = None,
+        open_models_manager: Callable[[], None] | None = None,
     ) -> None:
         super().__init__()
         self.setWindowTitle("Genealogy HTR")
@@ -165,6 +176,8 @@ class MainWindow(QMainWindow):
         else:
             self._settings_store = InMemorySettingsStore()
         self._model_versions = dict(model_versions or {})
+        self._models_ready_provider = models_ready_provider
+        self._open_models_manager = open_models_manager
         self._session = ProjectSession()
         self._apply_model_versions(self._session.project, overwrite=True)
         self._busy = False
@@ -222,6 +235,12 @@ class MainWindow(QMainWindow):
         central.setFont(base_font)
         root_layout = QVBoxLayout(central)
         root_layout.setSpacing(6)
+
+        self.models_menu = self.menuBar().addMenu(MODELS_MENU_TITLE)
+        self.models_action = QAction(MODELS_ACTION_TEXT, self)
+        self.models_action.setObjectName("modelsManagerAction")
+        self.models_action.triggered.connect(self._on_models_manager_triggered)
+        self.models_menu.addAction(self.models_action)
 
         top_bar = QHBoxLayout()
         self.add_files_button = QPushButton("Добавить файлы", central)
@@ -482,10 +501,47 @@ class MainWindow(QMainWindow):
         if not pages:
             self._set_message("Все страницы уже распознаны")
             return
+        if not self._ensure_models_ready_for_recognition():
+            return
         if not self._confirm_normalization_warning_once():
             self._set_message("Распознавание отменено")
             return
         self._run_recognition(pages)
+
+    def _ensure_models_ready_for_recognition(self) -> bool:
+        if self._models_ready_provider is None:
+            return True
+        try:
+            ready = bool(self._models_ready_provider())
+        except Exception as exc:  # noqa: BLE001 - проверка не должна ронять окно
+            logger.warning(
+                "Models readiness check failed: code=models_check_error error_type=%s",
+                type(exc).__name__,
+            )
+            ready = False
+        if ready:
+            return True
+        self._set_message(MODELS_NOT_READY_MESSAGE)
+        self._open_models_manager_dialog()
+        return False
+
+    def _on_models_manager_triggered(self) -> None:
+        self._open_models_manager_dialog()
+
+    def _open_models_manager_dialog(self) -> None:
+        if self._busy:
+            return
+        if self._open_models_manager is None:
+            self._set_message(MODELS_MANAGER_UNAVAILABLE_MESSAGE)
+            return
+        try:
+            self._open_models_manager()
+        except Exception as exc:  # noqa: BLE001 - сбой открытия окна не роняет приложение
+            logger.warning(
+                "Models manager open failed: code=ui_error error_type=%s",
+                type(exc).__name__,
+            )
+            self._set_message(MODELS_MANAGER_OPEN_ERROR_MESSAGE)
 
     def _confirm_normalization_warning_once(self) -> bool:
         settings = self._settings_store.load()
@@ -745,6 +801,7 @@ class MainWindow(QMainWindow):
     def _update_action_states(self) -> None:
         has_pages = self._session.has_pages()
         self.add_files_button.setEnabled(not self._busy)
+        self.models_action.setEnabled(not self._busy)
         self.recognize_button.setEnabled(has_pages and not self._busy)
         self.cancel_button.setEnabled(self._busy and not self._cancel_requested)
         self.save_txt_button.setEnabled(has_pages and not self._busy)
@@ -774,6 +831,13 @@ class MainWindow(QMainWindow):
             "Распознавание завершено: готово "
             f"{run_result.succeeded}, ошибок {run_result.failed}."
         )
+        if failures and all(
+            result.error_code == MODELS_UNAVAILABLE_ERROR for result in failures
+        ):
+            return (
+                "Распознавание не выполнено: модели недоступны. Откройте «Модели → "
+                "Загрузка моделей и каталог...», скачайте модели и повторите распознавание."
+            )
         if failures:
             first = failures[0]
             reason = first.error_message or "Не удалось обработать страницу."

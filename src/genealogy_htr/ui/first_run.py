@@ -37,6 +37,7 @@ from genealogy_htr.ui.workers import ModelDownloadWorker
 logger = logging.getLogger(__name__)
 
 FIRST_RUN_TITLE = "Первый запуск: загрузка моделей"
+MODELS_MANAGER_TITLE = "Модели распознавания"
 FIRST_RUN_DESCRIPTION = (
     "Для локального распознавания нужно один раз скачать модели сегментации и "
     "распознавания рукописного текста. Документы не отправляются в интернет; "
@@ -90,7 +91,9 @@ class FirstRunDialog(QDialog):
         self._worker_resources: list[tuple[QThread, ModelDownloadWorker]] = []
         self._ready = self._store.is_ready(check_hashes=False)
 
-        self.setWindowTitle(FIRST_RUN_TITLE)
+        self.setWindowTitle(
+            MODELS_MANAGER_TITLE if self._ready else FIRST_RUN_TITLE
+        )
         self.setMinimumWidth(560)
         self.setModal(False)
         font = self.font()
@@ -100,13 +103,16 @@ class FirstRunDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setSpacing(10)
 
-        title_label = QLabel(FIRST_RUN_TITLE, self)
-        title_font = title_label.font()
+        self.title_label = QLabel(
+            MODELS_MANAGER_TITLE if self._ready else FIRST_RUN_TITLE,
+            self,
+        )
+        title_font = self.title_label.font()
         title_font.setPixelSize(18)
         title_font.setBold(True)
-        title_label.setFont(title_font)
-        title_label.setWordWrap(True)
-        layout.addWidget(title_label)
+        self.title_label.setFont(title_font)
+        self.title_label.setWordWrap(True)
+        layout.addWidget(self.title_label)
 
         description_label = QLabel(FIRST_RUN_DESCRIPTION, self)
         description_label.setObjectName("firstRunDescriptionLabel")
@@ -181,6 +187,26 @@ class FirstRunDialog(QDialog):
     def is_ready(self) -> bool:
         """Готовы ли модели в текущем каталоге."""
         return self._ready
+
+    def refresh_state(self) -> None:
+        """Перепроверяет модели и обновляет окно перед повторным показом."""
+        if self._busy:
+            return
+        self._ready = self._store.is_ready(check_hashes=False)
+        self._failed = False
+        title = MODELS_MANAGER_TITLE if self._ready else FIRST_RUN_TITLE
+        self.setWindowTitle(title)
+        self.title_label.setText(title)
+        self.models_directory_label.setText(
+            f"Каталог хранения: {self._store.root}"
+        )
+        if self._ready:
+            self.status_label.setText(READY_STATUS)
+            self.progress_bar.setValue(100)
+        else:
+            self.status_label.setText(NOT_READY_STATUS)
+            self.progress_bar.setValue(0)
+        self._update_state()
 
     def _update_state(self) -> None:
         if self._busy:
