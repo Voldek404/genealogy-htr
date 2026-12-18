@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="260" viewBox="0 0 1200 260" role="img" aria-labelledby="title desc">
+  <title id="title">Как Genealogy HTR обрабатывает архивную страницу</title>
+  <desc id="desc">Схема из четырёх шагов: скан или PDF, поиск строк, распознавание кириллицы, ручная правка и экспорт UTF-8 TXT.</desc>
+
+  <rect width="1200" height="260" rx="24" fill="#F6EEDF"/>
+
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">
+    <g id="step-1" transform="translate(64 48)">
+      <circle cx="28" cy="28" r="26" fill="#9E3D2F"/>
+      <text x="28" y="37" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="22" font-weight="700" fill="#FFFDF7">01</text>
+      <text x="0" y="98" font-size="25" font-weight="700" fill="#2A2119">Скан или PDF</text>
+      <text x="0" y="132" font-size="20" fill="#6F5C48">JPG, PNG, TIFF, PDF</text>
+    </g>
+
+    <g id="arrow-1" fill="none" stroke="#B8A58B" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M302 76 H340"/>
+      <path d="M331 67 L341 76 L331 85"/>
+    </g>
+
+    <g id="step-2" transform="translate(360 48)">
+      <circle cx="28" cy="28" r="26" fill="#9E3D2F"/>
+      <text x="28" y="37" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="22" font-weight="700" fill="#FFFDF7">02</text>
+      <text x="0" y="98" font-size="25" font-weight="700" fill="#2A2119">Поиск строк</text>
+      <text x="0" y="132" font-size="20" fill="#6F5C48">Kraken BLLA находит строки</text>
+    </g>
+
+    <g id="arrow-2" fill="none" stroke="#B8A58B" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M598 76 H636"/>
+      <path d="M627 67 L637 76 L627 85"/>
+    </g>
+
+    <g id="step-3" transform="translate(656 48)">
+      <circle cx="28" cy="28" r="26" fill="#9E3D2F"/>
+      <text x="28" y="37" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="22" font-weight="700" fill="#FFFDF7">03</text>
+      <text x="0" y="98" font-size="25" font-weight="700" fill="#2A2119">Распознавание</text>
+      <text x="0" y="132" font-size="20" fill="#6F5C48">кириллическая модель</text>
+    </g>
+
+    <g id="arrow-3" fill="none" stroke="#B8A58B" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M894 76 H932"/>
+      <path d="M923 67 L933 76 L923 85"/>
+    </g>
+
+    <g id="step-4" transform="translate(952 48)">
+      <circle cx="28" cy="28" r="26" fill="#9E3D2F"/>
+      <text x="28" y="37" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="22" font-weight="700" fill="#FFFDF7">04</text>
+      <text x="0" y="98" font-size="25" font-weight="700" fill="#2A2119">Правка и TXT</text>
+      <text x="0" y="132" font-size="20" fill="#6F5C48">UTF-8 и автосохранение</text>
+    </g>
+  </g>
+
+  <text x="64" y="224" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="20" fill="#7A6650">--- Страница 1 ---</text>
+</svg>
