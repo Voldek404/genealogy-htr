@@ -186,7 +186,12 @@ def test_page_error_in_ui_does_not_stop_other_pages(
         assert bad_page.status is PageStatus.ERROR
         assert window.document_tree.topLevelItem(0).child(0).text(0).endswith("Готово")
         assert window.document_tree.topLevelItem(1).child(0).text(0).endswith("Ошибка")
-        assert "ошибок 1" in window.message_label.text()
+        message = window.message_label.text()
+        assert "ошибок 1" in message
+        assert "bad.png" in message
+        assert "страница 1" in message
+        assert "Не удалось обработать страницу." in message
+        assert "повторите распознавание" in message.lower()
     finally:
         window.close()
 

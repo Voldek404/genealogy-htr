@@ -257,6 +257,40 @@ def test_cancel_keeps_ready_text_and_rerun_does_not_duplicate_lines(
         window.close()
 
 
+def test_manual_editing_is_blocked_while_recognition_runs(
+    qapp: QApplication,
+    tmp_path: Path,
+) -> None:
+    source = create_image(tmp_path / "scan.png", size=(200, 120))
+    regions = [
+        LineRegion(x=0, y=index * 20, width=50, height=10) for index in range(4)
+    ]
+    recognizer = SlowLineRecognizer(delay=0.08)
+    service = _service(
+        FakePageSegmenter(regions),
+        recognizer,
+        config=RecognitionConfig(line_batch_size=1),
+    )
+    window = _window(tmp_path / "data", files=[source], service=service)
+    try:
+        window.add_files_button.click()
+        assert window.transcription_editor.isEnabled() is True
+
+        window.recognize_button.click()
+        assert window.is_busy is True
+        assert window.transcription_editor.isEnabled() is False
+
+        _wait_until(lambda: not window.is_busy)
+
+        assert window.transcription_editor.isEnabled() is True
+        page = window.project.documents[0].pages[0]
+        assert page.status is PageStatus.DONE
+        assert page.corrected_text is None
+        assert window.transcription_editor.text == page.machine_text
+    finally:
+        window.close()
+
+
 def test_worker_failure_restores_actions_and_logs_without_secret_text(
     qapp: QApplication,
     tmp_path: Path,

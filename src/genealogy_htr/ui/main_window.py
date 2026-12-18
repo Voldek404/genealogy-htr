@@ -438,11 +438,11 @@ class MainWindow(QMainWindow):
             self.page_viewer.set_page_image(None)
             self.page_viewer.set_placeholder_message("Выберите страницу для просмотра")
             self.transcription_editor.set_text("")
-            self.transcription_editor.setEnabled(False)
+            self._update_editor_enabled()
             self.operation_label.setText("Страница не выбрана")
             return
 
-        self.transcription_editor.setEnabled(True)
+        self._update_editor_enabled()
         self.transcription_editor.set_text(page.display_text)
         loaded = self.page_viewer.set_page_image(page.image_path, page.rotation)
         if not loaded and page.image_path is None:
@@ -578,10 +578,8 @@ class MainWindow(QMainWindow):
                 )
                 self.operation_label.setText("Отменено")
             elif run_result.failed:
-                self._set_message(
-                    "Распознавание завершено: готово "
-                    f"{run_result.succeeded}, ошибок {run_result.failed}"
-                )
+                self._set_message(self._failed_recognition_message(run_result))
+                self.operation_label.setText("Ошибка")
             else:
                 self._set_message(
                     f"Распознавание завершено: готово {run_result.succeeded}"
@@ -753,6 +751,38 @@ class MainWindow(QMainWindow):
         self.open_result_folder_button.setEnabled(
             self._last_export_dir is not None and not self._busy
         )
+        self._update_editor_enabled()
+
+    def _update_editor_enabled(self) -> None:
+        self.transcription_editor.setEnabled(
+            not self._busy and self._session.selected_page is not None
+        )
+
+    def _page_location_label(self, page: Page) -> str:
+        for document in self._session.project.documents:
+            if any(candidate is page for candidate in document.pages):
+                return f"Файл «{document.name}», страница {page.number}"
+        return f"Страница {page.number}"
+
+    def _failed_recognition_message(self, run_result: RecognitionRunResult) -> str:
+        failures = [
+            result
+            for result in run_result.results
+            if not result.success and not result.cancelled
+        ]
+        message = (
+            "Распознавание завершено: готово "
+            f"{run_result.succeeded}, ошибок {run_result.failed}."
+        )
+        if failures:
+            first = failures[0]
+            reason = first.error_message or "Не удалось обработать страницу."
+            message += f" {self._page_location_label(first.page)}: {reason}"
+            remaining = len(failures) - 1
+            if remaining > 0:
+                message += f" И ещё страниц с ошибкой: {remaining}."
+            message += " Проверьте файл и повторите распознавание."
+        return message
 
     def _refresh_progress(self) -> None:
         pages = self._session.pages
