@@ -17,6 +17,9 @@ from genealogy_htr.infrastructure.model_store import (
     locate_models_catalog,
     resolve_models_directory,
 )
+from genealogy_htr.infrastructure.recognition_factory import (
+    build_default_recognition_service,
+)
 from genealogy_htr.ui.first_run import FirstRunDialog
 from genealogy_htr.ui.main_window import MainWindow
 
@@ -30,10 +33,10 @@ def main() -> int:
     paths.ensure_directories()
     configure_logging(paths.logs_dir)
     settings_store = JsonSettingsStore(paths.settings_path)
-    window = MainWindow(data_directory=paths.root, settings_store=settings_store)
-    window.show()
 
-    first_run_dialog: FirstRunDialog | None = None
+    recognition_service = None
+    store: ModelStore | None = None
+    catalog = None
     try:
         catalog = load_model_catalog(locate_models_catalog())
     except ModelCatalogError as exc:
@@ -42,14 +45,24 @@ def main() -> int:
         settings = settings_store.load()
         models_directory = resolve_models_directory(paths.models_dir, settings)
         store = ModelStore(catalog, models_directory)
-        if not store.is_ready(check_hashes=False):
-            first_run_dialog = FirstRunDialog(
-                catalog=catalog,
-                store=store,
-                settings_store=settings_store,
-                parent=window,
-            )
-            first_run_dialog.show()
+        recognition_service = build_default_recognition_service(store)
+
+    window = MainWindow(
+        data_directory=paths.root,
+        settings_store=settings_store,
+        recognition_service=recognition_service,
+    )
+    window.show()
+
+    first_run_dialog: FirstRunDialog | None = None
+    if catalog is not None and store is not None and not store.is_ready(check_hashes=False):
+        first_run_dialog = FirstRunDialog(
+            catalog=catalog,
+            store=store,
+            settings_store=settings_store,
+            parent=window,
+        )
+        first_run_dialog.show()
 
     result = app.exec()
     return result

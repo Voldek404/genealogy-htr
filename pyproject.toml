@@ -19,6 +19,39 @@ dev = [
     "pytest>=8",
     "ruff>=0.6",
     "mypy>=1.10",
+    "protobuf>=7.36,<8",
+]
+# ML-стек для реального распознавания. Kraken==7.1.1 ставится отдельно
+# командой `pip install --no-deps kraken==7.1.1`: его зависимость coremltools
+# не имеет Windows-колёс, а чтение blla.mlmodel обеспечивает встроенный
+# совместимый слой recognition/coreml_compat.py.
+ml = [
+    "click==8.2.1",
+    "huggingface-hub==0.26.5",
+    "safetensors==0.7.0",
+    "transformers==4.46.3",
+    "protobuf>=7.36,<8",
+    "torch>=2.9,<=2.14",
+    "torchvision>=0.5.0",
+    "lightning==2.6.1",
+    "htrmopo>=0.6,<0.7",
+    "iso639-lang",
+    "jinja2~=3.1.6",
+    "jsonschema",
+    "lxml",
+    "numpy",
+    "packaging",
+    "platformdirs",
+    "pyarrow",
+    "regex",
+    "requests",
+    "rich<14.1.0",
+    "scikit-image~=0.25.2",
+    "scikit-learn~=1.7.2",
+    "scipy~=1.15.3",
+    "shapely~=2.1.2",
+    "threadpoolctl~=3.6.0",
+    "torchmetrics>=1.1.0",
 ]
 
 [project.scripts]
@@ -30,11 +63,15 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
-addopts = "-ra"
+addopts = "-ra -m 'not slow'"
+markers = [
+    "slow: медленные smoke-тесты реальных ML-моделей (не входят в обычный запуск)",
+]
 
 [tool.ruff]
 target-version = "py311"
 line-length = 100
+extend-exclude = ["src/genealogy_htr/recognition/_coreml_proto"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
@@ -43,3 +80,14 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 python_version = "3.11"
 mypy_path = "src"
 files = ["src/genealogy_htr"]
+exclude = ["src/genealogy_htr/recognition/_coreml_proto"]
+
+[[tool.mypy.overrides]]
+module = [
+    "torch.*",
+    "transformers.*",
+    "kraken.*",
+    "coremltools.*",
+    "google.protobuf.*",
+]
+ignore_missing_imports = true

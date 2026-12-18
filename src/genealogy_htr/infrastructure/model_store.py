@@ -412,6 +412,11 @@ class ModelStore:
         normalized = _validate_relative_path(relative_path)
         return self._root / model_key / Path(*normalized.split("/"))
 
+    def model_directory(self, model_key: str) -> Path:
+        """Возвращает локальный каталог файлов модели из каталога моделей."""
+        self._catalog.spec(model_key)
+        return self._root / model_key
+
     def verify_file(
         self,
         model_key: str,
