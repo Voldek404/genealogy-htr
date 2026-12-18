@@ -68,7 +68,7 @@ pip install --no-deps kraken==7.1.1
 
 Если `kraken` уже установлен, проверка импорта и чтения `blla.mlmodel` через совместимый слой выполняется без `coremltools`. Модели загружаются только из закреплённых revision по HTTPS и хранятся локально, поэтому при наличии файлов сетевые запросы не выполняются.
 
-В текущем окружении на macOS дополнительно проверены без Windows-сборки: реальная HTTPS-загрузка `blla.mlmodel` и всех малых файлов `cyrillic-large-handwritten` с совпадением SHA-256 из `models.toml`; импорт `kraken==7.1.1` без `coremltools` через совместимый слой, загрузка реального `blla.mlmodel` и запуск инференса сегментации на синтетическом изображении; загрузка `CyrillicHtrRecognizer` на `transformers==4.46.3` с реальными `config.json`, `processor_config.json` и `tokenizer.json` и локально созданной крошечной моделью `VisionEncoderDecoder` с вызовом `recognize`. Полные веса `model.safetensors` (около 2,44 ГБ), реальный инференс на архивном скане, установка ML-стека на Windows и Windows-сборка не проверялись.
+В текущем окружении на macOS без Windows-сборки проверены: полная загрузка через `ModelStore` закреплённых моделей из `models.toml` (около 2,45 ГБ, включая `model.safetensors` 2,44 ГБ) с проверкой размера и SHA-256; импорт `kraken==7.1.1` без `coremltools` через совместимый слой, загрузка реального `blla.mlmodel` и инференс сегментации; загрузка `CyrillicHtrRecognizer` на `transformers==4.46.3` с реальными `config.json`, `processor_config.json`, `tokenizer.json` и полными весами; медленный smoke-тест `tests/test_slow_models_smoke.py` на синтетическом скане, в котором реальные закреплённые модели нашли строки и вернули непустой распознанный текст (около 44 с на CPU). Реальный архивный скан, установка ML-стека на Windows и Windows-сборка не проверялись.
 
 Медленный smoke-тест реальных моделей не входит в обычный `pytest` и запускается явно после установки ML-стека, моделей и указания разрешённого скана:
 
@@ -77,6 +77,8 @@ GENEALOGY_HTR_SLOW_TEST_IMAGE=/path/to/scan.png \\
 GENEALOGY_HTR_SLOW_MODELS_DIR=/path/to/models \\
 pytest -m slow tests/test_slow_models_smoke.py
 ```
+
+В текущем окружении тест пройден на синтетическом скане с локально скачанными закреплёнными моделями; реальный архивный скан не использовался.
 
 ## Зафиксированные зависимости Windows
 

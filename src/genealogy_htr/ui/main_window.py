@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, QThread, QTimer, QUrl
@@ -107,6 +107,7 @@ class MainWindow(QMainWindow):
         recognition_service: RecognitionService | None = None,
         confirm_normalization_warning: Callable[[], bool] | None = None,
         settings_store: SettingsStore | None = None,
+        model_versions: Mapping[str, str] | None = None,
     ) -> None:
         super().__init__()
         self.setWindowTitle("Genealogy HTR")
@@ -163,7 +164,9 @@ class MainWindow(QMainWindow):
             self._settings_store = JsonSettingsStore(data_paths.settings_path)
         else:
             self._settings_store = InMemorySettingsStore()
+        self._model_versions = dict(model_versions or {})
         self._session = ProjectSession()
+        self._apply_model_versions(self._session.project, overwrite=True)
         self._busy = False
         self._cancel_requested = False
         self._worker: RecognitionWorker | None = None
@@ -789,6 +792,7 @@ class MainWindow(QMainWindow):
             self._error_reporter("Ошибка проекта", message)
             return
         self._session = ProjectSession(result.project)
+        self._apply_model_versions(self._session.project, overwrite=False)
         self._document_items.clear()
         self._page_entries.clear()
         for document in result.project.documents:
@@ -803,6 +807,15 @@ class MainWindow(QMainWindow):
             else:
                 self._show_page(first_page)
         self._set_message(f"Проект восстановлен: страниц {len(pages)}")
+
+    def _apply_model_versions(self, project: DocumentProject, *, overwrite: bool) -> None:
+        if not self._model_versions:
+            return
+        if overwrite:
+            project.model_versions.update(self._model_versions)
+            return
+        for key, revision in self._model_versions.items():
+            project.model_versions.setdefault(key, revision)
 
     def _schedule_autosave(self) -> None:
         if self._project_path is None:

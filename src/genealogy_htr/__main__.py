@@ -51,6 +51,7 @@ def main() -> int:
         data_directory=paths.root,
         settings_store=settings_store,
         recognition_service=recognition_service,
+        model_versions=catalog.pinned_versions if catalog is not None else None,
     )
     window.show()
 

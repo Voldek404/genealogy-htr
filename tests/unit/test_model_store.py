@@ -130,6 +130,10 @@ def test_repository_models_toml_has_pinned_catalog() -> None:
         by_path["model.safetensors"].sha256
         == "b90967859aaad80491df4001209adf9a269ca1744a9134c20f3e0182e453da67"
     )
+    assert catalog.pinned_versions == {
+        "segmenter": segmenter.revision,
+        "recognizer": recognizer.revision,
+    }
     assert 2_400_000_000 < catalog.total_size_bytes < 2_500_000_000
     for key in catalog.model_keys:
         spec = catalog.spec(key)

@@ -105,6 +105,11 @@ class ModelCatalog:
         """Ключи моделей в порядке каталога."""
         return tuple(self.models)
 
+    @property
+    def pinned_versions(self) -> dict[str, str]:
+        """Закреплённые revision моделей для записи в проект."""
+        return {key: spec.revision for key, spec in self.models.items()}
+
     def spec(self, key: str) -> ModelSpec:
         """Возвращает описание модели по ключу."""
         try:

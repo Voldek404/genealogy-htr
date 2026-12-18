@@ -285,3 +285,56 @@ def test_closing_window_flushes_pending_changes(
 
     saved = json.loads(project_file.read_text(encoding="utf-8"))
     assert saved["documents"][0]["pages"][0]["corrected_text"] == "Перед закрытием"
+
+
+def test_project_stores_pinned_model_versions_and_restores_them(
+    qapp: QApplication,
+    tmp_path: Path,
+) -> None:
+    data_dir = tmp_path / "data"
+    source = create_image(tmp_path / "scan.png")
+    versions = {"segmenter": "rev-segmenter", "recognizer": "rev-recognizer"}
+    first = MainWindow(
+        data_directory=data_dir,
+        file_dialog=lambda: [str(source)],
+        error_reporter=lambda title, message: None,
+        autosave_debounce_ms=50,
+        model_versions=versions,
+    )
+    try:
+        first.add_files_button.click()
+        QTest.qWait(150)
+        assert first.project.model_versions == versions
+    finally:
+        first.close()
+
+    saved = json.loads(
+        (data_dir / "projects" / "current.ghtr").read_text(encoding="utf-8")
+    )
+    assert saved["model_versions"] == versions
+
+    second = MainWindow(
+        data_directory=data_dir,
+        file_dialog=lambda: [],
+        error_reporter=lambda title, message: None,
+        model_versions={"segmenter": "rev-new"},
+    )
+    try:
+        assert second.project.model_versions == {
+            "segmenter": "rev-segmenter",
+            "recognizer": "rev-recognizer",
+        }
+    finally:
+        second.close()
+
+    (data_dir / "projects" / "current.ghtr").unlink()
+    fresh = MainWindow(
+        data_directory=data_dir,
+        file_dialog=lambda: [],
+        error_reporter=lambda title, message: None,
+        model_versions=versions,
+    )
+    try:
+        assert fresh.project.model_versions == versions
+    finally:
+        fresh.close()
