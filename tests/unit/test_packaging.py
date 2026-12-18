@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import tomllib
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -31,6 +32,7 @@ def test_windows_lock_is_fully_pinned_and_excludes_coremltools_and_kraken() -> N
         "huggingface-hub": "0.26.5",
         "safetensors": "0.7.0",
         "click": "8.2.1",
+        "colorama": "0.4.6",
         "torch": "2.14.0",
         "torchvision": "0.29.2",
         "pillow": "12.3.0",
@@ -47,6 +49,27 @@ def test_windows_lock_is_fully_pinned_and_excludes_coremltools_and_kraken() -> N
     assert "macholib" not in pins
     assert "pefile" not in pins
     assert "genealogy-htr" not in pins
+    assert "requirements.in" in content
+    assert "Windows-only" in content or "colorama" in content
+
+
+def test_requirements_in_matches_pyproject_direct_dependencies() -> None:
+    pyproject = tomllib.loads(_read("pyproject.toml"))
+    requirements_in = [
+        line.strip()
+        for line in _read("requirements.in").splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
+
+    project = pyproject["project"]
+    direct = list(project["dependencies"])
+    optional = project["optional-dependencies"]
+    direct.extend(optional["dev"])
+    direct.extend(optional["ml"])
+
+    for dependency in direct:
+        assert dependency in requirements_in, dependency
+    assert "colorama==0.4.6" in requirements_in
 
 
 def test_pyinstaller_spec_is_onedir_windowed_with_models_catalog_and_shim() -> None:
@@ -113,6 +136,8 @@ def test_windows_workflow_runs_checks_shim_build_and_installer() -> None:
         assert marker in workflow, marker
 
     assert "pip install --no-deps kraken==7.1.1" in workflow
+    assert "python -m pip install --no-deps -r requirements.lock" in workflow
+    assert "python -m pip install --no-deps --no-build-isolation -e ." in workflow
 
 
 def test_kraken_shim_check_script_uses_pinned_store_and_no_coremltools() -> None:

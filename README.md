@@ -84,7 +84,7 @@ pytest -m slow tests/test_slow_models_smoke.py
 
 `requirements.lock` содержит полный набор версий для Windows 11 x64 / CPython 3.11: зависимости приложения, dev-инструменты и ML-стек. Kraken в lock не входит и ставится отдельно командой `pip install --no-deps kraken==7.1.1`; `coremltools` намеренно отсутствует, его чтение `.mlmodel` заменяет совместимый слой из `recognition/coreml_compat.py`.
 
-Lock подготовлен кросс-резолвом pip для `win_amd64`/`cp311` (команда указана в шапке файла) и проверяется установкой и импортом в Windows CI (`.github/workflows/windows-build.yml`). Локально на macOS фактическая установка Windows-набора и сборка `.exe` не выполнялись, поэтому окончательное подтверждение версий `torch`, `torchvision`, `Pillow`, `PyMuPDF`, `PySide6` остаётся за Windows CI или чистой Windows 11 VM.
+Lock подготовлен кросс-резолвом pip для `win_amd64`/`cp311` из `requirements.in` (команда указана в шапке файла); `requirements.in` перечисляет прямые зависимости из `pyproject.toml` и явно фиксирует Windows-only транзитивный `colorama==0.4.6`, который кросс-резолв на хосте не-Windows иначе теряет. Lock проверяется установкой и импортом в Windows CI (`.github/workflows/windows-build.yml`), причём CI ставит его с `--no-deps`, чтобы пропуск в lock не маскировался автодозагрузкой pip. Локально на macOS фактическая установка Windows-набора и сборка `.exe` не выполнялись, поэтому окончательное подтверждение версий `torch`, `torchvision`, `Pillow`, `PyMuPDF`, `PySide6` остаётся за Windows CI или чистой Windows 11 VM.
 
 Установка окружения по lock на Windows:
 
@@ -92,8 +92,8 @@ Lock подготовлен кросс-резолвом pip для `win_amd64`/`
 python -m venv .venv
 .venv\Scripts\activate
 python -m pip install --upgrade pip
-python -m pip install -r requirements.lock
-python -m pip install --no-deps -e .
+python -m pip install --no-deps -r requirements.lock
+python -m pip install --no-deps --no-build-isolation -e .
 python -m pip install --no-deps kraken==7.1.1
 python -m pip install pyinstaller==6.22.3
 ```

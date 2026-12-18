@@ -30,7 +30,7 @@
 | §12 Сборка PyInstaller onedir | Файлы готовы; Windows-сборка не проверена | `packaging/pyinstaller.spec` | Smoke-сборка onedir на macOS без ML-стека прошла, `models.toml` включён, бинарник запускался headless 4 с; Windows CI не запускался |
 | §12 Установщик Inno Setup | Файлы готовы; установщик не собирался | `packaging/installer.iss` | Проверка текста и согласованности тестом; Inno Setup и Windows VM недоступны |
 | §12 CI | Workflow готов; не запускался | `.github/workflows/windows-build.yml` | Локальная проверка содержимого и синтаксиса; remote/runner отсутствует |
-| §12 Lock-файл Windows | Кросс-резолв готов; установка на Windows не проверена | `requirements.lock` без `coremltools` и `kraken`, Kraken ставится `--no-deps` | `tests/unit/test_packaging.py`; установка и импорт ожидают Windows CI |
+| §12 Lock-файл Windows | Кросс-резолв готов и включает Windows-only `colorama==0.4.6`; установка на Windows не проверена | `requirements.lock` и `requirements.in` без `coremltools` и `kraken`, Kraken ставится `--no-deps`, CI ставит lock с `--no-deps` | `tests/unit/test_packaging.py`; установка и импорт ожидают Windows CI |
 | §13 Критерии приёмки на чистой Windows 11 x64 | Не проверено полностью | Сценарий покрыт headless E2E на подставных моделях и smoke-тестом реальных моделей на macOS; установщик, Windows-сборка и чистая Windows VM не проверены | Внешнее ограничение |
 | §14 Порядок реализации | Реализовано по фазам 1-7; финальная сверка выполнена | Код, тесты, упаковочные файлы и документация в репозитории | Локальные проверки `pytest`, `ruff`, `mypy`, `git diff --check` |
 
