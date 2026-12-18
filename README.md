@@ -3,6 +3,19 @@
 **Русский** · [English](README.en.md) · [Руководство пользователя](docs/user-guide.md) · [Статус проверок](docs/status.md) · [Сборки Windows](https://github.com/Voldek404/genealogy-htr/actions/workflows/windows-build.yml)
 
 <p align="center">
+  <a href="https://github.com/Voldek404/genealogy-htr/actions/workflows/windows-build.yml"><img src="https://github.com/Voldek404/genealogy-htr/actions/workflows/windows-build.yml/badge.svg?branch=master" alt="Статус сборки Windows"></a>
+  <img src="https://img.shields.io/badge/Python-3.11-2A2119?style=flat-square&logo=python&logoColor=F6EEDF" alt="Python 3.11">
+  <img src="https://img.shields.io/badge/PySide6-6.12-2A2119?style=flat-square&logo=qt&logoColor=F6EEDF" alt="PySide6 6.12">
+  <img src="https://img.shields.io/badge/PyTorch-2.14-9E3D2F?style=flat-square&logo=pytorch&logoColor=white" alt="PyTorch 2.14">
+  <img src="https://img.shields.io/badge/Transformers-4.46.3-9E3D2F?style=flat-square&logo=huggingface&logoColor=FFD21E" alt="Transformers 4.46.3">
+  <img src="https://img.shields.io/badge/Kraken-7.1.1-6F5C48?style=flat-square" alt="Kraken 7.1.1">
+  <img src="https://img.shields.io/badge/Pillow-12.3-6F5C48?style=flat-square" alt="Pillow 12.3">
+  <img src="https://img.shields.io/badge/PyMuPDF-1.28-6F5C48?style=flat-square" alt="PyMuPDF 1.28">
+  <img src="https://img.shields.io/badge/Windows-11%20x64-2A2119?style=flat-square&logo=windows11&logoColor=white" alt="Windows 11 x64">
+  <img src="https://img.shields.io/badge/macOS-build%20from%20source-6F5C48?style=flat-square&logo=apple&logoColor=white" alt="macOS build from source">
+</p>
+
+<p align="center">
   <img src="./assets/readme/hero.svg" width="100%" alt="Genealogy HTR - локальная расшифровка метрических книг и старых рукописей на кириллице в редактируемый текст рядом со сканом">
 </p>
 
