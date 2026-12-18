@@ -1,16 +1,60 @@
+# Python / virtual environments
 .venv/
+venv/
 __pycache__/
-*.pyc
+*.py[cod]
+*.pyo
+*.pyd
 *.egg-info/
+*.egg
+.eggs/
+__pypackages__/
+pip-wheel-metadata/
+
+# Caches and test/coverage artifacts
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
-dist/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+
+# Builds and packaging output
 build/
+dist/
 *.spec.bak
+*.exe
+*.msi
+*.dmg
+
+# Local configuration and secrets
 .env
 .env.*
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS artifacts
+.DS_Store
+Thumbs.db
+
+# Runtime logs and temporary files
+*.log
+*.tmp
 .agent_runs/
+.pydantic-ai-harness/
 .gnhf/runs/
+
+# Downloaded models and user documents/projects
 models/
 *.ghtr
+*.mlmodel
+*.safetensors
+*.onnx
+*.pt
+*.pth
+*.ckpt
+*.bin
