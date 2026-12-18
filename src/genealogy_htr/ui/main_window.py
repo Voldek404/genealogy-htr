@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QFileDialog,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QMainWindow,
     QMessageBox,
@@ -24,6 +25,15 @@ from PySide6.QtWidgets import (
 )
 
 from genealogy_htr.application.duplicate_detection import select_paths_for_import
+from genealogy_htr.application.export_text import (
+    ExportMode,
+    ExportRequest,
+    TextFileWriter,
+    default_document_filename,
+    default_page_filename,
+    default_project_filename,
+    run_export,
+)
 from genealogy_htr.application.import_documents import ImportScenario
 from genealogy_htr.application.import_result import ImportResult
 from genealogy_htr.application.project_repository import ProjectRepository
@@ -40,6 +50,7 @@ from genealogy_htr.domain import Document, DocumentProject, Page, PageStatus
 from genealogy_htr.infrastructure.app_paths import AppDataPaths
 from genealogy_htr.infrastructure.import_service import create_import_scenario
 from genealogy_htr.infrastructure.project_repository import JsonProjectRepository
+from genealogy_htr.infrastructure.text_writer import AtomicTextWriter
 from genealogy_htr.infrastructure.working_directory import SessionWorkingDirectory
 from genealogy_htr.ui.page_viewer import PageViewer
 from genealogy_htr.ui.thumbnails import THUMBNAIL_SIZE, make_thumbnail_icon
@@ -59,6 +70,11 @@ class MainWindow(QMainWindow):
         error_reporter: Callable[[str, str], None] | None = None,
         device_provider: Callable[[], str] | None = None,
         open_result_folder: Callable[[Path], None] | None = None,
+        export_request_provider: (
+            Callable[[DocumentProject, Page | None], ExportRequest | None] | None
+        ) = None,
+        confirm_overwrite: Callable[[Path], bool] | None = None,
+        text_writer: TextFileWriter | None = None,
         project_repository: ProjectRepository | None = None,
         project_path: Path | None = None,
         data_directory: Path | None = None,
@@ -103,6 +119,13 @@ class MainWindow(QMainWindow):
         self._error_reporter = error_reporter or self._show_error_message
         self._device_provider = device_provider
         self._open_result_folder = open_result_folder or self._open_folder_with_desktop
+        self._export_request_provider = (
+            export_request_provider or self._ask_export_request
+        )
+        self._confirm_overwrite = confirm_overwrite or self._ask_overwrite_confirmation
+        self._text_writer: TextFileWriter = (
+            text_writer if text_writer is not None else AtomicTextWriter()
+        )
         self._session = ProjectSession()
         self._busy = False
         self._last_export_dir: Path | None = None
@@ -406,9 +429,119 @@ class MainWindow(QMainWindow):
             return
 
     def _on_save_txt_clicked(self) -> None:
-        if not self._session.has_pages():
+        if self._busy or not self._session.has_pages():
             return
-        self._set_message("Экспорт TXT будет доступен после подключения экспорта")
+        request = self._export_request_provider(
+            self._session.project,
+            self._session.selected_page,
+        )
+        if request is None:
+            self._set_message("Экспорт отменён")
+            return
+        result = run_export(
+            self._session.project,
+            self._session.selected_page,
+            request,
+            writer=self._text_writer,
+            confirm_overwrite=self._confirm_overwrite,
+        )
+        if result.files:
+            self._last_export_dir = result.directory
+        if result.error_message:
+            self._error_reporter("Ошибка экспорта", result.error_message)
+            self._set_message(result.error_message)
+        elif result.files:
+            message = f"Экспортировано файлов: {len(result.files)}"
+            if result.skipped:
+                message += f", пропущено: {len(result.skipped)}"
+            self._set_message(message)
+        elif result.skipped:
+            self._set_message("Экспорт отменён: существующие файлы не изменены")
+        else:
+            self._set_message("Экспорт не выполнен")
+        self._update_action_states()
+
+    def _ask_export_request(
+        self,
+        project: DocumentProject,
+        selected_page: Page | None,
+    ) -> ExportRequest | None:
+        mode_labels = [
+            ("Выбранная страница", ExportMode.PAGE),
+            ("Выбранный документ", ExportMode.DOCUMENT),
+            ("Весь проект в один TXT", ExportMode.PROJECT),
+            ("Каждый документ в отдельный TXT", ExportMode.EACH_DOCUMENT),
+        ]
+        labels = [label for label, _mode in mode_labels]
+        choice, accepted = QInputDialog.getItem(
+            self,
+            "Сохранить TXT",
+            "Что экспортировать:",
+            labels,
+            0,
+            False,
+        )
+        if not accepted:
+            return None
+        mode = dict(mode_labels).get(choice, ExportMode.DOCUMENT)
+
+        selected_document: Document | None = None
+        if selected_page is not None:
+            for document in project.documents:
+                if any(page is selected_page for page in document.pages):
+                    selected_document = document
+                    break
+        if selected_document is None and len(project.documents) == 1:
+            selected_document = project.documents[0]
+
+        initial_dir = str(self._last_export_dir) if self._last_export_dir else ""
+        if mode is ExportMode.EACH_DOCUMENT:
+            directory = QFileDialog.getExistingDirectory(
+                self,
+                "Выберите папку для экспорта TXT",
+                initial_dir,
+            )
+            if not directory:
+                return None
+            return ExportRequest(mode=mode, destination=Path(directory))
+
+        if mode is ExportMode.PAGE and selected_page is not None and selected_document is not None:
+            suggested_name = default_page_filename(selected_document, selected_page)
+        elif mode is ExportMode.PAGE:
+            self._set_message("Сначала выберите страницу для экспорта")
+            return None
+        elif mode is ExportMode.PROJECT:
+            suggested_name = default_project_filename(project)
+        elif selected_document is not None:
+            suggested_name = default_document_filename(selected_document)
+        else:
+            suggested_name = "документ.txt"
+
+        initial_path = (
+            str(Path(initial_dir) / suggested_name) if initial_dir else suggested_name
+        )
+        selected, _filter = QFileDialog.getSaveFileName(
+            self,
+            "Сохранить TXT",
+            initial_path,
+            "Текстовый файл (*.txt)",
+        )
+        if not selected:
+            return None
+        destination = Path(selected)
+        if not destination.suffix:
+            destination = destination.with_suffix(".txt")
+        return ExportRequest(mode=mode, destination=destination)
+
+    def _ask_overwrite_confirmation(self, path: Path) -> bool:
+        answer = QMessageBox.question(
+            self,
+            "Файл уже существует",
+            f"Файл «{path.name}» уже существует. Перезаписать его?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        return answer == QMessageBox.StandardButton.Yes
 
     def _on_open_result_folder_clicked(self) -> None:
         if self._last_export_dir is None:
