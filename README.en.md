@@ -88,4 +88,4 @@ The interface is built with PySide6. Recognition runs in a background thread. Th
 - **Windows build:** `packaging/pyinstaller.spec` and `packaging/installer.iss`.
 - Full ML installation, build, and verification instructions (in Russian): [docs/development.md](docs/development.md).
 
-[User guide](docs/user-guide.md) · [Verification status](docs/status.md) · [Specification](SPEC.md) · [Models and checksums](models.toml)
+[User guide](docs/user-guide.md) · [Verification status](docs/status.md) · [Models and checksums](models.toml)

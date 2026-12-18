@@ -33,6 +33,7 @@ dist/
 .env
 .env.*
 AGENTS.md
+SPEC.md
 .idea/
 .vscode/
 *.swp

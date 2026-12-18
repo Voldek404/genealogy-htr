@@ -86,4 +86,4 @@ open dist/GenealogyHTR.app
 - **Сборка Windows:** `packaging/pyinstaller.spec` и `packaging/installer.iss`.
 - Полные инструкции по установке ML-стека, сборке и проверкам: [docs/development.md](docs/development.md).
 
-[Руководство пользователя](docs/user-guide.md) · [Статус проверок](docs/status.md) · [Спецификация](SPEC.md) · [Версии и контрольные суммы моделей](models.toml)
+[Руководство пользователя](docs/user-guide.md) · [Статус проверок](docs/status.md) · [Версии и контрольные суммы моделей](models.toml)
