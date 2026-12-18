@@ -29,6 +29,16 @@ class Page:
     lines: list[TextLine] = field(default_factory=list)
     image_path: Path | None = None
     status: PageStatus = PageStatus.PENDING
+    rotation: int = 0
+    machine_text: str = ""
+    corrected_text: str | None = None
+
+    @property
+    def display_text(self) -> str:
+        """Текст страницы для показа и экспорта: исправленный, иначе машинный."""
+        if self.corrected_text is not None:
+            return self.corrected_text
+        return self.machine_text
 
     def add_line(self, line: TextLine) -> None:
         """Добавляет найденную строку в конец страницы."""

@@ -5,14 +5,16 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QCloseEvent
+from PySide6.QtCore import QSize, Qt, QUrl
+from PySide6.QtGui import QCloseEvent, QDesktopServices
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QFileDialog,
     QHBoxLayout,
     QLabel,
     QMainWindow,
     QMessageBox,
+    QProgressBar,
     QPushButton,
     QSplitter,
     QTreeWidget,
@@ -24,14 +26,18 @@ from PySide6.QtWidgets import (
 from genealogy_htr.application.duplicate_detection import select_paths_for_import
 from genealogy_htr.application.import_documents import ImportScenario
 from genealogy_htr.application.import_result import ImportResult
+from genealogy_htr.application.project_session import ProjectSession
 from genealogy_htr.application.supported_formats import SUPPORTED_EXTENSIONS
-from genealogy_htr.domain import Document, DocumentProject
+from genealogy_htr.domain import Document, DocumentProject, Page, PageStatus
 from genealogy_htr.infrastructure.import_service import create_import_scenario
 from genealogy_htr.infrastructure.working_directory import SessionWorkingDirectory
+from genealogy_htr.ui.page_viewer import PageViewer
+from genealogy_htr.ui.thumbnails import THUMBNAIL_SIZE, make_thumbnail_icon
+from genealogy_htr.ui.transcription_editor import TranscriptionEditor
 
 
 class MainWindow(QMainWindow):
-    """Главное окно: выбор файлов, дерево документов и рабочее состояние сеанса."""
+    """Главное окно: импорт, дерево документов, просмотр страницы и редактор."""
 
     def __init__(
         self,
@@ -41,6 +47,8 @@ class MainWindow(QMainWindow):
         file_dialog: Callable[[], Sequence[str | Path]] | None = None,
         confirm_duplicate: Callable[[Path], bool] | None = None,
         error_reporter: Callable[[str, str], None] | None = None,
+        device_provider: Callable[[], str] | None = None,
+        open_result_folder: Callable[[Path], None] | None = None,
     ) -> None:
         super().__init__()
         self.setWindowTitle("Genealogy HTR")
@@ -59,9 +67,17 @@ class MainWindow(QMainWindow):
         self._file_dialog = file_dialog or self._open_file_dialog
         self._confirm_duplicate = confirm_duplicate or self._ask_duplicate_confirmation
         self._error_reporter = error_reporter or self._show_error_message
-        self._project = DocumentProject(name="Проект")
+        self._device_provider = device_provider
+        self._open_result_folder = open_result_folder or self._open_folder_with_desktop
+        self._session = ProjectSession()
+        self._busy = False
+        self._last_export_dir: Path | None = None
+        self._document_items: list[tuple[QTreeWidgetItem, Document]] = []
+        self._page_entries: list[tuple[QTreeWidgetItem, Document, Page]] = []
 
         self._build_ui()
+        self._update_action_states()
+        self._refresh_progress()
 
     @property
     def working_directory(self) -> Path:
@@ -71,38 +87,107 @@ class MainWindow(QMainWindow):
     @property
     def project(self) -> DocumentProject:
         """Текущий проект с импортированными документами."""
-        return self._project
+        return self._session.project
+
+    @property
+    def selected_page(self) -> Page | None:
+        """Выбранная страница проекта."""
+        return self._session.selected_page
 
     def _build_ui(self) -> None:
         central = QWidget(self)
+        base_font = central.font()
+        base_font.setPixelSize(14)
+        central.setFont(base_font)
         root_layout = QVBoxLayout(central)
+        root_layout.setSpacing(6)
 
         top_bar = QHBoxLayout()
         self.add_files_button = QPushButton("Добавить файлы", central)
         self.add_files_button.setObjectName("addFilesButton")
         self.add_files_button.clicked.connect(self._on_add_files_clicked)
         top_bar.addWidget(self.add_files_button)
+
+        self.recognize_button = QPushButton("Распознать", central)
+        self.recognize_button.setObjectName("recognizeButton")
+        self.recognize_button.clicked.connect(self._on_recognize_clicked)
+        top_bar.addWidget(self.recognize_button)
+
+        self.cancel_button = QPushButton("Отменить", central)
+        self.cancel_button.setObjectName("cancelButton")
+        self.cancel_button.clicked.connect(self._on_cancel_clicked)
+        top_bar.addWidget(self.cancel_button)
+
+        self.save_txt_button = QPushButton("Сохранить TXT", central)
+        self.save_txt_button.setObjectName("saveTxtButton")
+        self.save_txt_button.clicked.connect(self._on_save_txt_clicked)
+        top_bar.addWidget(self.save_txt_button)
+
+        self.open_result_folder_button = QPushButton("Открыть папку результата", central)
+        self.open_result_folder_button.setObjectName("openResultFolderButton")
+        self.open_result_folder_button.clicked.connect(self._on_open_result_folder_clicked)
+        top_bar.addWidget(self.open_result_folder_button)
         top_bar.addStretch(1)
         root_layout.addLayout(top_bar)
 
         splitter = QSplitter(Qt.Orientation.Horizontal, central)
+
         self.document_tree = QTreeWidget(splitter)
         self.document_tree.setObjectName("documentTree")
-        self.document_tree.setHeaderLabel("Документы")
+        self.document_tree.setHeaderLabel("Документы и страницы")
+        self.document_tree.setIconSize(QSize(THUMBNAIL_SIZE, THUMBNAIL_SIZE))
+        self.document_tree.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.document_tree.currentItemChanged.connect(self._on_current_item_changed)
 
-        self.page_placeholder = QLabel("Выберите страницу для просмотра", splitter)
-        self.page_placeholder.setObjectName("pagePlaceholder")
-        self.page_placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.page_viewer = PageViewer(splitter)
+        self.page_viewer.setObjectName("pageViewer")
+        self.page_viewer.rotation_changed.connect(self._on_viewer_rotation_changed)
+
+        self.transcription_editor = TranscriptionEditor(splitter)
+        self.transcription_editor.setObjectName("transcriptionEditorPanel")
+        self.transcription_editor.user_text_changed.connect(self._on_user_text_changed)
+        self.transcription_editor.setEnabled(False)
 
         splitter.addWidget(self.document_tree)
-        splitter.addWidget(self.page_placeholder)
+        splitter.addWidget(self.page_viewer)
+        splitter.addWidget(self.transcription_editor)
         splitter.setStretchFactor(0, 1)
         splitter.setStretchFactor(1, 3)
-        splitter.setSizes([320, 680])
+        splitter.setStretchFactor(2, 2)
+        splitter.setSizes([300, 500, 320])
         root_layout.addWidget(splitter, 1)
+
+        bottom_bar = QHBoxLayout()
+        self.progress_bar = QProgressBar(central)
+        self.progress_bar.setObjectName("overallProgressBar")
+        self.progress_bar.setMaximumWidth(220)
+        bottom_bar.addWidget(self.progress_bar)
+
+        self.operation_label = QLabel("Готово", central)
+        self.operation_label.setObjectName("currentOperationLabel")
+        bottom_bar.addWidget(self.operation_label)
+
+        self.message_label = QLabel("", central)
+        self.message_label.setObjectName("statusMessageLabel")
+        self.message_label.setWordWrap(True)
+        bottom_bar.addWidget(self.message_label, 1)
+
+        self.device_label = QLabel(f"Устройство: {self._resolve_device_name()}", central)
+        self.device_label.setObjectName("deviceLabel")
+        bottom_bar.addWidget(self.device_label)
+        root_layout.addLayout(bottom_bar)
 
         self.setCentralWidget(central)
         self.statusBar().showMessage("Готово")
+
+    def _resolve_device_name(self) -> str:
+        if self._device_provider is None:
+            return "CPU"
+        try:
+            name = self._device_provider()
+        except Exception:  # noqa: BLE001 - сбой определения устройства не должен ломать окно
+            return "CPU"
+        return name or "CPU"
 
     def _open_file_dialog(self) -> list[str]:
         patterns = " ".join(f"*{extension}" for extension in SUPPORTED_EXTENSIONS)
@@ -111,6 +196,8 @@ class MainWindow(QMainWindow):
         return list(selected)
 
     def _on_add_files_clicked(self) -> None:
+        if self._busy:
+            return
         selected = self._file_dialog()
         if not selected:
             return
@@ -124,39 +211,186 @@ class MainWindow(QMainWindow):
 
         selection = select_paths_for_import(
             selected_paths,
-            self._project.documents,
+            self._session.project.documents,
             self._confirm_duplicate,
         )
         if not selection.accepted:
-            self.statusBar().showMessage("Новые файлы не выбраны")
+            self._set_message("Новые файлы не выбраны")
             return ImportResult()
 
         result = self._scenario.import_files(selection.accepted)
         for document in result.documents:
-            self._project.add_document(document)
+            self._session.add_document(document)
             self._append_document_item(document)
+
+        for document in result.documents:
+            page = self._session.select_first_page(document)
+            if page is not None:
+                item = self._find_page_item(page)
+                if item is not None:
+                    self.document_tree.setCurrentItem(item)
+                break
+
+        self._refresh_progress()
+        self._update_action_states()
 
         if result.errors:
             message = "\n".join(error.message for error in result.errors)
             self._error_reporter("Ошибка импорта", message)
-            self.statusBar().showMessage(
-                f"Импорт завершён с ошибками: {len(result.errors)}"
-            )
+            self._set_message(f"Импорт завершён с ошибками: {len(result.errors)}")
         elif result.documents:
-            self.statusBar().showMessage(
-                f"Импортировано документов: {len(result.documents)}"
-            )
+            self._set_message(f"Импортировано документов: {len(result.documents)}")
         return result
 
     def _append_document_item(self, document: Document) -> None:
         item = QTreeWidgetItem([document.name])
         if document.source_path is not None:
             item.setToolTip(0, str(document.source_path))
-        for page in document.pages:
-            child = QTreeWidgetItem([f"Страница {page.number} — {page.status}"])
-            item.addChild(child)
         self.document_tree.addTopLevelItem(item)
+        self._document_items.append((item, document))
+        for page in document.pages:
+            child = QTreeWidgetItem([self._page_item_text(page)])
+            child.setIcon(0, make_thumbnail_icon(page.image_path))
+            if page.image_path is not None:
+                child.setToolTip(0, str(page.image_path))
+            item.addChild(child)
+            self._page_entries.append((child, document, page))
         item.setExpanded(True)
+
+    @staticmethod
+    def _page_item_text(page: Page) -> str:
+        return f"Страница {page.number} — {page.status}"
+
+    def _find_page_entry(
+        self,
+        item: QTreeWidgetItem,
+    ) -> tuple[QTreeWidgetItem, Document, Page] | None:
+        for entry in self._page_entries:
+            if entry[0] is item:
+                return entry
+        return None
+
+    def _find_page_item(self, page: Page) -> QTreeWidgetItem | None:
+        for item, _document, entry_page in self._page_entries:
+            if entry_page is page:
+                return item
+        return None
+
+    def _refresh_page_item(self, page: Page) -> None:
+        item = self._find_page_item(page)
+        if item is not None:
+            item.setText(0, self._page_item_text(page))
+
+    def _on_current_item_changed(
+        self,
+        current: QTreeWidgetItem | None,
+        previous: QTreeWidgetItem | None,
+    ) -> None:
+        del previous
+        if current is None:
+            self._session.select_page(None)
+            self._show_page(None)
+            return
+
+        entry = self._find_page_entry(current)
+        if entry is not None:
+            _item, _document, page = entry
+            self._session.select_page(page)
+            self._show_page(page)
+            return
+
+        for document_item, document in self._document_items:
+            if document_item is current:
+                if document.pages:
+                    first_item = self._find_page_item(document.pages[0])
+                    if first_item is not None:
+                        self.document_tree.setCurrentItem(first_item)
+                else:
+                    self._session.select_page(None)
+                    self._show_page(None)
+                return
+
+    def _show_page(self, page: Page | None) -> None:
+        if page is None:
+            self.page_viewer.set_page_image(None)
+            self.page_viewer.set_placeholder_message("Выберите страницу для просмотра")
+            self.transcription_editor.set_text("")
+            self.transcription_editor.setEnabled(False)
+            self.operation_label.setText("Страница не выбрана")
+            return
+
+        self.transcription_editor.setEnabled(True)
+        self.transcription_editor.set_text(page.display_text)
+        loaded = self.page_viewer.set_page_image(page.image_path, page.rotation)
+        if not loaded and page.image_path is None:
+            self.page_viewer.set_placeholder_message("Изображение страницы недоступно")
+        self.operation_label.setText(f"Страница {page.number}")
+
+    def _on_user_text_changed(self, text: str) -> None:
+        page = self._session.selected_page
+        if page is None:
+            return
+        self._session.update_page_text(page, text)
+        self._refresh_page_item(page)
+        self._refresh_progress()
+        self._update_action_states()
+
+    def _on_viewer_rotation_changed(self, rotation: int) -> None:
+        page = self._session.selected_page
+        if page is None:
+            return
+        self._session.set_page_rotation(page, rotation)
+        self._refresh_page_item(page)
+        self._set_message(f"Страница повёрнута: {rotation}°")
+
+    def _on_recognize_clicked(self) -> None:
+        if self._busy or not self._session.has_pages():
+            return
+        self._set_message("Распознавание будет доступно после подключения моделей")
+
+    def _on_cancel_clicked(self) -> None:
+        if not self._busy:
+            return
+
+    def _on_save_txt_clicked(self) -> None:
+        if not self._session.has_pages():
+            return
+        self._set_message("Экспорт TXT будет доступен после подключения экспорта")
+
+    def _on_open_result_folder_clicked(self) -> None:
+        if self._last_export_dir is None:
+            self._set_message("Папка результата ещё не создана")
+            return
+        self._open_result_folder(self._last_export_dir)
+
+    def _open_folder_with_desktop(self, path: Path) -> None:
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
+    def _update_action_states(self) -> None:
+        has_pages = self._session.has_pages()
+        self.add_files_button.setEnabled(not self._busy)
+        self.recognize_button.setEnabled(has_pages and not self._busy)
+        self.cancel_button.setEnabled(self._busy)
+        self.save_txt_button.setEnabled(has_pages and not self._busy)
+        self.open_result_folder_button.setEnabled(
+            self._last_export_dir is not None and not self._busy
+        )
+
+    def _refresh_progress(self) -> None:
+        pages = self._session.pages
+        total = len(pages)
+        completed = sum(
+            1
+            for page in pages
+            if page.status in {PageStatus.DONE, PageStatus.USER_CORRECTED}
+        )
+        self.progress_bar.setRange(0, max(1, total))
+        self.progress_bar.setValue(completed)
+        self.progress_bar.setFormat(f"{completed} / {total}")
+
+    def _set_message(self, message: str) -> None:
+        self.message_label.setText(message)
+        self.statusBar().showMessage(message)
 
     def _ask_duplicate_confirmation(self, path: Path) -> bool:
         answer = QMessageBox.question(
