@@ -70,4 +70,5 @@ class AppDataPaths:
         """Создаёт основные каталоги, если они ещё не существуют."""
         self.projects_dir.mkdir(parents=True, exist_ok=True)
         self.working_images_dir.mkdir(parents=True, exist_ok=True)
+        self.models_dir.mkdir(parents=True, exist_ok=True)
         self.logs_dir.mkdir(parents=True, exist_ok=True)

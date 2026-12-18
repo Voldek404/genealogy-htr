@@ -72,4 +72,5 @@ def test_ensure_directories_creates_expected_tree(tmp_path: Path) -> None:
 
     assert paths.projects_dir.is_dir()
     assert paths.working_images_dir.is_dir()
+    assert paths.models_dir.is_dir()
     assert paths.logs_dir.is_dir()

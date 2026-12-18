@@ -167,6 +167,56 @@ def test_page_viewer_zoom_controls_change_scale(
         window.close()
 
 
+def test_page_viewer_exposes_mouse_controls_for_zoom_and_rotation(
+    qapp: QApplication,
+    tmp_path: Path,
+) -> None:
+    source = create_image(tmp_path / "scan.png", size=(120, 90))
+    source_sha = file_sha256(source)
+    document = Document(name="scan.png", pages=[Page(number=1, image_path=source)])
+    window = _window(tmp_path, [document])
+    try:
+        window.show()
+        viewer = window.page_viewer
+        assert viewer.zoom_in_button.text() == "Увеличить"
+        assert viewer.zoom_out_button.text() == "Уменьшить"
+        assert viewer.fit_button.text() == "По размеру"
+        assert viewer.actual_size_button.text() == "100%"
+        assert viewer.rotate_counterclockwise_button.text() == "Против часовой"
+        assert viewer.rotate_clockwise_button.text() == "По часовой"
+        assert viewer.reset_rotation_button.text() == "Сбросить поворот"
+        assert viewer.zoom_in_button.isEnabled() is False
+
+        window.import_paths([Path("scan.png")])
+        qapp.processEvents()
+        assert viewer.zoom_in_button.isEnabled() is True
+        assert viewer.rotate_clockwise_button.isEnabled() is True
+
+        viewer.actual_size_button.click()
+        assert viewer.zoom_factor == 1.0
+        viewer.zoom_in_button.click()
+        assert viewer.zoom_factor > 1.0
+        zoomed_in = viewer.zoom_factor
+        viewer.zoom_out_button.click()
+        assert viewer.zoom_factor < zoomed_in
+        viewer.fit_button.click()
+        assert viewer.zoom_factor > 0
+
+        page = document.pages[0]
+        viewer.rotate_clockwise_button.click()
+        assert page.rotation == 90
+        assert viewer.rendered_rotation == 90
+        viewer.rotate_counterclockwise_button.click()
+        assert page.rotation == 0
+        viewer.rotate_clockwise_button.click()
+        viewer.reset_rotation_button.click()
+        assert page.rotation == 0
+        assert viewer.rendered_rotation == 0
+        assert file_sha256(source) == source_sha
+    finally:
+        window.close()
+
+
 def test_rotation_updates_domain_without_modifying_files_and_is_not_doubled(
     qapp: QApplication,
     tmp_path: Path,

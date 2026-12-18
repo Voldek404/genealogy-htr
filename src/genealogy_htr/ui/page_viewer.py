@@ -10,7 +10,9 @@ from PySide6.QtWidgets import (
     QGraphicsPixmapItem,
     QGraphicsScene,
     QGraphicsView,
+    QHBoxLayout,
     QLabel,
+    QPushButton,
     QVBoxLayout,
     QWidget,
 )
@@ -36,6 +38,54 @@ class PageViewer(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
 
+        controls = QVBoxLayout()
+        controls.setSpacing(4)
+        controls.setContentsMargins(4, 4, 4, 4)
+
+        zoom_row = QHBoxLayout()
+        zoom_row.setSpacing(4)
+        self.zoom_in_button = QPushButton("Увеличить", self)
+        self.zoom_in_button.setObjectName("zoomInButton")
+        self.zoom_in_button.clicked.connect(self.zoom_in)
+        zoom_row.addWidget(self.zoom_in_button)
+
+        self.zoom_out_button = QPushButton("Уменьшить", self)
+        self.zoom_out_button.setObjectName("zoomOutButton")
+        self.zoom_out_button.clicked.connect(self.zoom_out)
+        zoom_row.addWidget(self.zoom_out_button)
+
+        self.fit_button = QPushButton("По размеру", self)
+        self.fit_button.setObjectName("fitPageButton")
+        self.fit_button.clicked.connect(self.fit_to_window)
+        zoom_row.addWidget(self.fit_button)
+
+        self.actual_size_button = QPushButton("100%", self)
+        self.actual_size_button.setObjectName("actualSizeButton")
+        self.actual_size_button.clicked.connect(self.actual_size)
+        zoom_row.addWidget(self.actual_size_button)
+        zoom_row.addStretch(1)
+        controls.addLayout(zoom_row)
+
+        rotation_row = QHBoxLayout()
+        rotation_row.setSpacing(4)
+        self.rotate_counterclockwise_button = QPushButton("Против часовой", self)
+        self.rotate_counterclockwise_button.setObjectName("rotateCounterclockwiseButton")
+        self.rotate_counterclockwise_button.clicked.connect(self.rotate_counterclockwise)
+        rotation_row.addWidget(self.rotate_counterclockwise_button)
+
+        self.rotate_clockwise_button = QPushButton("По часовой", self)
+        self.rotate_clockwise_button.setObjectName("rotateClockwiseButton")
+        self.rotate_clockwise_button.clicked.connect(self.rotate_clockwise)
+        rotation_row.addWidget(self.rotate_clockwise_button)
+
+        self.reset_rotation_button = QPushButton("Сбросить поворот", self)
+        self.reset_rotation_button.setObjectName("resetRotationButton")
+        self.reset_rotation_button.clicked.connect(self.reset_rotation)
+        rotation_row.addWidget(self.reset_rotation_button)
+        rotation_row.addStretch(1)
+        controls.addLayout(rotation_row)
+        layout.addLayout(controls)
+
         self.placeholder_label = QLabel("Выберите страницу для просмотра", self)
         self.placeholder_label.setObjectName("pagePlaceholder")
         self.placeholder_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -58,6 +108,19 @@ class PageViewer(QWidget):
         self.graphics_view.setResizeAnchor(QGraphicsView.ViewportAnchor.AnchorViewCenter)
         self.graphics_view.setVisible(False)
         layout.addWidget(self.graphics_view, 1)
+        self._set_controls_enabled(False)
+
+    def _set_controls_enabled(self, enabled: bool) -> None:
+        for button in (
+            self.zoom_in_button,
+            self.zoom_out_button,
+            self.fit_button,
+            self.actual_size_button,
+            self.rotate_counterclockwise_button,
+            self.rotate_clockwise_button,
+            self.reset_rotation_button,
+        ):
+            button.setEnabled(enabled)
 
     @property
     def image_path(self) -> Path | None:
@@ -108,6 +171,7 @@ class PageViewer(QWidget):
             self._pixmap_item.setPixmap(QPixmap())
             self._scene.setSceneRect(QRectF())
             self.graphics_view.setVisible(False)
+            self._set_controls_enabled(False)
             if self._image_path is None:
                 self.placeholder_label.setText("Выберите страницу для просмотра")
             else:
@@ -120,6 +184,7 @@ class PageViewer(QWidget):
         self._sync_rotation_visual()
         self.placeholder_label.setVisible(False)
         self.graphics_view.setVisible(True)
+        self._set_controls_enabled(True)
         self.fit_to_window()
         return True
 
