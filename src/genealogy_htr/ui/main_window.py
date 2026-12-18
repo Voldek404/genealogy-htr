@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt, QTimer, QUrl
+from PySide6.QtCore import QSize, Qt, QThread, QTimer, QUrl
 from PySide6.QtGui import QCloseEvent, QDesktopServices
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QFileDialog,
     QHBoxLayout,
     QInputDialog,
@@ -25,6 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from genealogy_htr.application.device import select_recognition_device
 from genealogy_htr.application.duplicate_detection import select_paths_for_import
 from genealogy_htr.application.export_text import (
     ExportMode,
@@ -39,7 +42,11 @@ from genealogy_htr.application.import_documents import ImportScenario
 from genealogy_htr.application.import_result import ImportResult
 from genealogy_htr.application.project_repository import ProjectRepository
 from genealogy_htr.application.project_session import ProjectSession
-from genealogy_htr.application.recognize_pages import RecognitionService
+from genealogy_htr.application.recognize_pages import (
+    RecognitionProgress,
+    RecognitionRunResult,
+    RecognitionService,
+)
 from genealogy_htr.application.save_project import (
     DEFAULT_AUTOSAVE_DEBOUNCE_MS,
     DEFAULT_AUTOSAVE_MAX_DELAY_MS,
@@ -55,6 +62,7 @@ from genealogy_htr.infrastructure.app_settings import (
     JsonSettingsStore,
     SettingsStore,
 )
+from genealogy_htr.infrastructure.device_probe import lazy_torch_cuda_available
 from genealogy_htr.infrastructure.import_service import create_import_scenario
 from genealogy_htr.infrastructure.project_repository import JsonProjectRepository
 from genealogy_htr.infrastructure.text_writer import AtomicTextWriter
@@ -62,6 +70,7 @@ from genealogy_htr.infrastructure.working_directory import SessionWorkingDirecto
 from genealogy_htr.ui.page_viewer import PageViewer
 from genealogy_htr.ui.thumbnails import THUMBNAIL_SIZE, make_thumbnail_icon
 from genealogy_htr.ui.transcription_editor import TranscriptionEditor
+from genealogy_htr.ui.workers import RecognitionWorker
 
 logger = logging.getLogger(__name__)
 
@@ -156,6 +165,10 @@ class MainWindow(QMainWindow):
             self._settings_store = InMemorySettingsStore()
         self._session = ProjectSession()
         self._busy = False
+        self._cancel_requested = False
+        self._worker: RecognitionWorker | None = None
+        self._worker_thread: QThread | None = None
+        self._last_progress: RecognitionProgress | None = None
         self._last_export_dir: Path | None = None
         self._document_items: list[tuple[QTreeWidgetItem, Document]] = []
         self._page_entries: list[tuple[QTreeWidgetItem, Document, Page]] = []
@@ -193,6 +206,11 @@ class MainWindow(QMainWindow):
     def selected_page(self) -> Page | None:
         """Выбранная страница проекта."""
         return self._session.selected_page
+
+    @property
+    def is_busy(self) -> bool:
+        """Идёт ли сейчас фоновая операция."""
+        return self._busy
 
     def _build_ui(self) -> None:
         central = QWidget(self)
@@ -282,7 +300,7 @@ class MainWindow(QMainWindow):
 
     def _resolve_device_name(self) -> str:
         if self._device_provider is None:
-            return "CPU"
+            return select_recognition_device(lazy_torch_cuda_available).label
         try:
             name = self._device_provider()
         except Exception:  # noqa: BLE001 - сбой определения устройства не должен ломать окно
@@ -486,40 +504,77 @@ class MainWindow(QMainWindow):
         if service is None:
             return
         self._busy = True
+        self._cancel_requested = False
+        self._last_progress = RecognitionProgress(
+            total_pages=len(pages),
+            stage="starting",
+        )
         self._update_action_states()
         self._set_message("Идёт распознавание...")
-        run_result = None
-        try:
-            run_result = service.recognize_pages(
-                pages,
-                on_status_changed=self._on_recognition_status_changed,
-            )
-        except Exception as exc:  # noqa: BLE001 - сбой сервиса не должен ронять окно
-            logger.error(
-                "Recognition run failed: code=recognition_error error_type=%s",
-                type(exc).__name__,
-            )
-            self._error_reporter(
-                "Ошибка распознавания",
-                "Не удалось выполнить распознавание. Подробности записаны в журнал.",
-            )
-            self._set_message("Не удалось выполнить распознавание")
-        finally:
-            self._busy = False
-            self._update_action_states()
-            self._refresh_progress()
-            selected = self._session.selected_page
-            if selected is not None:
-                self.transcription_editor.set_text(selected.display_text)
+        self.operation_label.setText("Подготовка")
+
+        thread = QThread(self)
+        worker = RecognitionWorker(service, pages)
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.status_changed.connect(self._on_recognition_status_changed)
+        worker.progress_changed.connect(self._on_recognition_progress)
+        worker.failed.connect(self._on_recognition_failed)
+        worker.finished.connect(self._on_recognition_finished)
+        worker.finished.connect(worker.deleteLater)
+        worker.finished.connect(thread.quit)
+        thread.finished.connect(self._on_worker_thread_finished)
+        thread.finished.connect(thread.deleteLater)
+        self._worker = worker
+        self._worker_thread = thread
+        thread.start()
+
+    def _on_recognition_status_changed(self, page: Page) -> None:
+        self._ensure_gui_thread()
+        self._refresh_page_item(page)
+        self._refresh_progress()
+        self.operation_label.setText(f"Страница {page.number}: {page.status}")
+
+    def _on_recognition_progress(self, progress: RecognitionProgress) -> None:
+        self._ensure_gui_thread()
+        self._last_progress = progress
+        total = max(1, progress.total_pages)
+        self.progress_bar.setRange(0, total)
+        self.progress_bar.setValue(min(progress.completed_pages, total))
+        self.progress_bar.setFormat(
+            f"{progress.completed_pages} / {progress.total_pages}"
+        )
+        self.operation_label.setText(progress.operation_label)
+
+    def _on_recognition_failed(self, title: str, message: str) -> None:
+        self._ensure_gui_thread()
+        self._error_reporter(title, message)
+        self._set_message(message)
+
+    def _on_recognition_finished(
+        self,
+        run_result: RecognitionRunResult | None,
+    ) -> None:
+        self._ensure_gui_thread()
+        self._busy = False
+        self._cancel_requested = False
+        self._update_action_states()
+        self._refresh_progress()
+        selected = self._session.selected_page
+        if selected is not None:
+            self.transcription_editor.set_text(selected.display_text)
         if run_result is not None:
-            if run_result.failed:
+            if run_result.cancelled or (
+                run_result.cancelled_count and not run_result.failed
+            ):
+                self._set_message(
+                    f"Распознавание отменено: готово {run_result.succeeded}"
+                )
+                self.operation_label.setText("Отменено")
+            elif run_result.failed:
                 self._set_message(
                     "Распознавание завершено: готово "
                     f"{run_result.succeeded}, ошибок {run_result.failed}"
-                )
-            elif run_result.cancelled or run_result.cancelled_count:
-                self._set_message(
-                    f"Распознавание отменено: готово {run_result.succeeded}"
                 )
             else:
                 self._set_message(
@@ -527,10 +582,19 @@ class MainWindow(QMainWindow):
                 )
         self._schedule_autosave()
 
-    def _on_recognition_status_changed(self, page: Page) -> None:
-        self._refresh_page_item(page)
-        self._refresh_progress()
-        self.operation_label.setText(f"Страница {page.number}: {page.status}")
+    def _on_worker_thread_finished(self) -> None:
+        sender = self.sender()
+        if sender is self._worker_thread:
+            self._worker = None
+            self._worker_thread = None
+
+    @staticmethod
+    def _ensure_gui_thread() -> None:
+        app = QApplication.instance()
+        if app is None:
+            return
+        if QThread.currentThread() is not app.thread():
+            logger.warning("UI update ignored: code=wrong_thread")
 
     def _ask_normalization_warning(self) -> bool:
         QMessageBox.information(
@@ -541,8 +605,14 @@ class MainWindow(QMainWindow):
         return True
 
     def _on_cancel_clicked(self) -> None:
-        if not self._busy:
+        if not self._busy or self._cancel_requested:
             return
+        self._cancel_requested = True
+        worker = self._worker
+        if worker is not None:
+            worker.request_cancel()
+        self._set_message("Отмена обработки...")
+        self._update_action_states()
 
     def _on_save_txt_clicked(self) -> None:
         if self._busy or not self._session.has_pages():
@@ -672,7 +742,7 @@ class MainWindow(QMainWindow):
         has_pages = self._session.has_pages()
         self.add_files_button.setEnabled(not self._busy)
         self.recognize_button.setEnabled(has_pages and not self._busy)
-        self.cancel_button.setEnabled(self._busy)
+        self.cancel_button.setEnabled(self._busy and not self._cancel_requested)
         self.save_txt_button.setEnabled(has_pages and not self._busy)
         self.open_result_folder_button.setEnabled(
             self._last_export_dir is not None and not self._busy
@@ -760,7 +830,24 @@ class MainWindow(QMainWindow):
         self._autosave.flush()
 
     def closeEvent(self, event: QCloseEvent) -> None:
+        self._stop_recognition_worker()
         self._flush_pending_autosave()
         if self._workspace is not None:
             self._workspace.cleanup()
         super().closeEvent(event)
+
+    def _stop_recognition_worker(self) -> None:
+        worker = self._worker
+        thread = self._worker_thread
+        if worker is not None:
+            worker.request_cancel()
+        if thread is None or not thread.isRunning():
+            return
+        deadline = time.monotonic() + 5.0
+        while thread.isRunning() and time.monotonic() < deadline:
+            QApplication.processEvents()
+            thread.wait(20)
+        if thread.isRunning():
+            logger.warning(
+                "Recognition worker did not stop in time: code=worker_stop_timeout"
+            )

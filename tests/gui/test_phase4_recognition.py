@@ -23,6 +23,14 @@ from tests.fakes import FakePageSegmenter, FakeTextRecognizer
 from tests.helpers import create_image, create_pdf, file_sha256
 
 
+def _wait_until_idle(window: MainWindow, timeout_ms: int = 5000) -> None:
+    elapsed = 0
+    while window.is_busy and elapsed < timeout_ms:
+        QTest.qWait(10)
+        elapsed += 10
+    assert window.is_busy is False, "Фоновая задача не завершилась вовремя"
+
+
 def _service(
     *,
     segmenter: Any = None,
@@ -87,6 +95,7 @@ def test_normalization_warning_is_shown_once_persisted_and_not_in_project(
     try:
         first.add_files_button.click()
         first.recognize_button.click()
+        _wait_until_idle(first)
 
         assert len(warnings_one) == 1
         page = first.project.documents[0].pages[0]
@@ -113,6 +122,7 @@ def test_normalization_warning_is_shown_once_persisted_and_not_in_project(
     try:
         second.add_files_button.click()
         second.recognize_button.click()
+        _wait_until_idle(second)
 
         assert warnings_two == []
         restored_page = second.project.documents[0].pages[0]
@@ -167,6 +177,7 @@ def test_page_error_in_ui_does_not_stop_other_pages(
     try:
         window.add_files_button.click()
         window.recognize_button.click()
+        _wait_until_idle(window)
 
         good_page = window.project.documents[0].pages[0]
         bad_page = window.project.documents[1].pages[0]
@@ -236,6 +247,7 @@ def test_full_e2e_fake_models_edit_restart_and_export(
         assert first.page_viewer.has_image is True
 
         first.recognize_button.click()
+        _wait_until_idle(first)
 
         assert all(page.status is PageStatus.DONE for page in pages)
         assert all(page.machine_text for page in pages)
