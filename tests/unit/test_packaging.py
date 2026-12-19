@@ -82,6 +82,10 @@ def test_pyinstaller_spec_is_onedir_windowed_with_models_catalog_and_shim() -> N
     assert "name=\"GenealogyHTR\"" in spec
     assert "genealogy_htr.recognition._coreml_proto.Model_pb2" in spec
     assert "collect_submodules(" in spec
+    assert "copy_metadata(" in spec
+    assert 'copy_metadata("kraken")' in spec
+    assert 'copy_metadata("transformers")' in spec
+    assert 'copy_metadata("huggingface-hub")' in spec
     assert "\"kraken\"," in spec
     assert "excludes=[" in spec
     assert "\"pytest\"" in spec

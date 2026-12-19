@@ -17,7 +17,7 @@ import importlib.util
 import sys
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_data_files, collect_submodules
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules, copy_metadata
 
 project_root = Path(SPECPATH).resolve().parent
 src_dir = project_root / "src"
@@ -85,18 +85,34 @@ if _available("kraken"):
         for src, dest in collect_data_files("kraken")
         if Path(src).suffix.lower() not in EXCLUDED_MODEL_SUFFIXES
     ]
+    # Kraken 7.1.1 ищет загрузчики .mlmodel через importlib.metadata entry_points
+    # (группа kraken.loaders). Без .dist-info в бандле они пусты, и загрузка
+    # закреплённой модели сегментации падает.
+    datas += copy_metadata("kraken")
 
 if _available("huggingface_hub"):
     hiddenimports += collect_submodules(
         "huggingface_hub",
         filter=lambda name: ".tests" not in name,
     )
+    datas += copy_metadata("huggingface-hub")
+
+if _available("transformers"):
+    datas += copy_metadata("transformers")
+
+if _available("torch"):
+    datas += copy_metadata("torch")
+
+if _available("torchvision"):
+    datas += copy_metadata("torchvision")
 
 if _available("safetensors"):
     hiddenimports += collect_submodules("safetensors")
+    datas += copy_metadata("safetensors")
 
 if _available("tokenizers"):
     hiddenimports += collect_submodules("tokenizers")
+    datas += copy_metadata("tokenizers")
 
 a = Analysis(
     [str(src_dir / "genealogy_htr" / "__main__.py")],
