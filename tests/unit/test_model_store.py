@@ -397,6 +397,50 @@ def test_https_downloader_rejects_non_https_url(tmp_path: Path) -> None:
     assert error.value.code == "invalid_url"
 
 
+def test_https_downloader_falls_back_to_direct_connection_on_urlerror(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    import io
+    import urllib.error
+    import urllib.request
+
+    payload = b"model-bytes"
+    direct_urls: list[str] = []
+
+    class FakeResponse(io.BytesIO):
+        headers = {"Content-Length": str(len(payload))}
+
+        def __enter__(self) -> FakeResponse:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            self.close()
+
+    def failing_urlopen(*args: Any, **kwargs: Any) -> Any:
+        del args, kwargs
+        raise urllib.error.URLError("proxy connection refused")
+
+    class FakeOpener:
+        def open(self, request: urllib.request.Request, timeout: int = 30) -> FakeResponse:
+            del timeout
+            direct_urls.append(request.full_url)
+            return FakeResponse(payload)
+
+    monkeypatch.setattr(urllib.request, "urlopen", failing_urlopen)
+    monkeypatch.setattr(
+        urllib.request,
+        "build_opener",
+        lambda *handlers: FakeOpener(),
+    )
+
+    destination = tmp_path / "model.bin"
+    HttpsDownloader().download("https://example.com/model.bin", destination)
+
+    assert destination.read_bytes() == payload
+    assert direct_urls == ["https://example.com/model.bin"]
+
+
 def test_model_download_worker_has_no_widgets_and_logs_only_error_metadata(
     qapp: QApplication,
     tmp_path: Path,

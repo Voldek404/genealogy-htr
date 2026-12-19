@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import logging
 import os
 import sys
@@ -199,6 +200,93 @@ class FileDownloader(Protocol):
         ...
 
 
+def _download_error_detail(exc: BaseException) -> str:
+    """Короткое безопасное описание сетевой ошибки без URL и query-параметров."""
+    if isinstance(exc, urllib.error.HTTPError):
+        return f"http_status={exc.code}"
+    reason = getattr(exc, "reason", exc)
+    text = str(reason).splitlines()[0] if str(reason) else ""
+    if "?" in text:
+        text = text.split("?", 1)[0]
+    return f"reason_type={type(reason).__name__} reason={text[:160]}"
+
+
+def _direct_opener() -> urllib.request.OpenerDirector:
+    """Opener без системного прокси для обхода недоступного прокси на Windows."""
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def _certifi_direct_opener() -> urllib.request.OpenerDirector | None:
+    """Opener с сертификатами certifi, если пакет доступен в окружении."""
+    try:
+        import ssl
+
+        import certifi
+    except ImportError:
+        return None
+    try:
+        context = ssl.create_default_context(cafile=certifi.where())
+    except (OSError, ssl.SSLError):
+        return None
+    return urllib.request.build_opener(
+        urllib.request.ProxyHandler({}),
+        urllib.request.HTTPSHandler(context=context),
+    )
+
+
+def _open_download_response(
+    request: urllib.request.Request,
+    cancel_requested: Callable[[], bool] | None,
+) -> Any:
+    """Открывает HTTPS-ответ, пробуя прямое соединение и certifi при сбое."""
+    attempts: list[tuple[str, Callable[[], Any]]] = [
+        (
+            "default",
+            lambda: urllib.request.urlopen(  # noqa: S310 - схема https проверена выше
+                request,
+                timeout=DOWNLOAD_TIMEOUT_SECONDS,
+            ),
+        ),
+        (
+            "direct",
+            lambda: _direct_opener().open(
+                request,
+                timeout=DOWNLOAD_TIMEOUT_SECONDS,
+            ),
+        ),
+    ]
+    certifi_opener = _certifi_direct_opener()
+    if certifi_opener is not None:
+        attempts.append(
+            (
+                "direct_certifi",
+                lambda: certifi_opener.open(
+                    request,
+                    timeout=DOWNLOAD_TIMEOUT_SECONDS,
+                ),
+            )
+        )
+
+    errors: list[tuple[str, BaseException]] = []
+    for name, open_response in attempts:
+        if cancel_requested is not None and cancel_requested():
+            raise ModelDownloadCancelled()
+        try:
+            return open_response()
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            errors.append((name, exc))
+            logger.warning(
+                "Model file download attempt failed: code=network_error "
+                "attempt=%s error_type=%s %s",
+                name,
+                type(exc).__name__,
+                _download_error_detail(exc),
+            )
+    assert errors
+    last_error = errors[-1][1]
+    raise ModelDownloadError("network_error", DOWNLOAD_ERROR_MESSAGE) from last_error
+
+
 class HttpsDownloader:
     """Загружает файл только по HTTPS потоково, с проверкой отмены."""
 
@@ -220,10 +308,8 @@ class HttpsDownloader:
             headers={"User-Agent": "GenealogyHTR/0.1"},
         )
         try:
-            with urllib.request.urlopen(  # noqa: S310 - схема https проверена выше
-                request,
-                timeout=DOWNLOAD_TIMEOUT_SECONDS,
-            ) as response, extended_length_path(destination).open("wb") as handle:
+            response = _open_download_response(request, cancel_requested)
+            with response, extended_length_path(destination).open("wb") as handle:
                 raw_length = response.headers.get("Content-Length")
                 content_length: int | None = None
                 if isinstance(raw_length, str):
@@ -248,10 +334,11 @@ class HttpsDownloader:
                     raise ModelDownloadCancelled()
         except (ModelDownloadError, ModelDownloadCancelled):
             raise
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as exc:
             logger.warning(
-                "Model file download failed: code=network_error error_type=%s",
+                "Model file download failed: code=network_error error_type=%s %s",
                 type(exc).__name__,
+                _download_error_detail(exc),
             )
             raise ModelDownloadError("network_error", DOWNLOAD_ERROR_MESSAGE) from exc
 
